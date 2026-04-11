@@ -16,8 +16,8 @@ const accentMap = {
 
 export default function StatCard({ label, value, icon, accent = 'sage' }: Props) {
   return (
-    <div className="paper-card p-5 flex items-center gap-4">
-      <div className={`p-3 rounded-xl ${accentMap[accent]}`}>
+    <div className="paper-card p-5 flex items-center gap-4 hover:shadow-lg hover:-translate-y-0.5">
+      <div className={`p-3 rounded-xl ${accentMap[accent]} transition-transform duration-200 group-hover:scale-110`}>
         {icon}
       </div>
       <div>

@@ -24,7 +24,7 @@ export default function QuestCard({ quest, linkBase }: { quest: Quest; linkBase:
   return (
     <button
       onClick={() => navigate(`${linkBase}/${quest.id}`)}
-      className="wood-card p-5 text-left w-full hover:shadow-xl transition-shadow group"
+      className="wood-card p-5 text-left w-full hover:shadow-xl hover:-translate-y-1 active:translate-y-0 active:scale-[0.99] group"
     >
       <div className="flex items-start justify-between mb-3">
         <div className="flex items-center gap-2">
