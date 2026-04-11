@@ -11,6 +11,11 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.*
+!.env.example
+runtime-data/*.json
+!runtime-data/.gitkeep
 
 # Editor directories and files
 .vscode/*

@@ -1,16 +1,22 @@
 import { useNavigate } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
 import StatCard from '@/components/StatCard';
-import { mockSubmissions } from '@/data/mockData';
+import { useQuestArena } from '@/contexts/QuestArenaContext';
+import { useWallet } from '@/contexts/WalletContext';
+import { DEFAULT_PARTICIPANT_ADDRESS, resolveActorAddress } from '@/lib/quest-arena';
 import { Coins, CheckCircle, Clock, FileText, ArrowRight, Trophy, TrendingUp } from 'lucide-react';
 
 export default function ParticipantDashboard() {
   const navigate = useNavigate();
-  const mySubs = mockSubmissions.filter((s) => s.participantAddress === '0xabcd...1234');
+  const { submissions } = useQuestArena();
+  const { address } = useWallet();
+  const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
+  const mySubs = submissions.filter((s) => s.participantAddress === participantAddress);
 
   const totalEarnings = mySubs
     .filter((s) => s.status === 'approved')
     .reduce((a, s) => a + s.reward, 0);
+  const approvedTokens = Array.from(new Set(mySubs.filter((s) => s.status === 'approved').map((s) => s.rewardTokenSymbol)));
   const questsCompleted = mySubs.filter((s) => s.status === 'approved').length;
   const pending = mySubs.filter((s) => s.status === 'pending').length;
   const totalSubmissions = mySubs.length;
@@ -19,6 +25,11 @@ export default function ParticipantDashboard() {
     : 0;
 
   const recentSubs = mySubs.slice(0, 3);
+  const totalEarningsLabel = approvedTokens.length === 1
+    ? `${totalEarnings} ${approvedTokens[0]}`
+    : approvedTokens.length > 1
+      ? 'Mixed'
+      : '0';
 
   return (
     <CampLayout title="My Dashboard">
@@ -27,7 +38,7 @@ export default function ParticipantDashboard() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <StatCard
             label="Total Earnings"
-            value={`$${totalEarnings}`}
+            value={totalEarningsLabel}
             icon={<Coins className="w-5 h-5" />}
             accent="terracotta"
           />
@@ -107,7 +118,7 @@ export default function ParticipantDashboard() {
                 </div>
                 <div className="flex items-center gap-3">
                   {s.status === 'approved' && (
-                    <span className="text-sm font-heading font-bold text-sage">+{s.reward} USDC</span>
+                    <span className="text-sm font-heading font-bold text-sage">+{s.reward} {s.rewardTokenSymbol}</span>
                   )}
                   <span
                     className={`text-xs font-heading font-semibold px-2 py-1 rounded-md capitalize ${

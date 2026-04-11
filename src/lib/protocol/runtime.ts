@@ -1,0 +1,127 @@
+import { appEnv, isHybridRuntimeConfigured, type QuestArenaRuntimeMode } from '@/lib/env';
+import {
+  applySubmissionDecision,
+  createQuestFromDraft,
+  createSubmissionId,
+  createSubmissionRecord,
+  hydrateQuests,
+  type Quest,
+  type QuestDraftInput,
+  type Submission,
+  updateQuestDraftFromInput,
+} from '@/lib/quest-arena';
+import {
+  createHybridArcSettlementAdapter,
+  createLocalArcSettlementAdapter,
+} from '@/lib/protocol/arc-settlement';
+import {
+  createHybridGenLayerVerificationAdapter,
+  createLocalGenLayerVerificationAdapter,
+} from '@/lib/protocol/genlayer-verification';
+import type {
+  CampaignFundingQuote,
+  QuestArenaRuntimeAdapter,
+  VerificationRequest,
+} from '@/lib/protocol/types';
+import { submitManualDecisionToOrchestrator } from '@/lib/protocol/orchestrator';
+
+function buildSubmissionFromDecision(
+  request: VerificationRequest,
+  decision: Awaited<ReturnType<ReturnType<typeof createLocalGenLayerVerificationAdapter>['verifySubmission']>>,
+): Submission {
+  return {
+    id: decision.submissionId ?? createSubmissionId(),
+    questId: request.quest.id,
+    questTitle: request.quest.title,
+    participantAddress: request.submissionInput.participantAddress,
+    proofType: request.quest.taskType,
+    proofUrl: request.submissionInput.proofUrl,
+    proofText: request.submissionInput.proofText?.trim() || undefined,
+    status: decision.status,
+    rejectionReason: decision.rejectionReason,
+    payoutStatus: decision.payoutStatus,
+    payoutEta: decision.payoutEta,
+    validationStage: decision.validationStage,
+    submittedAt: request.nowIso,
+    reward: request.quest.rewardPerSubmission,
+    rewardUnits: request.quest.rewardPerSubmissionUnits,
+    rewardTokenSymbol: request.quest.rewardTokenSymbol,
+    requiresFallbackReview: false,
+    decisionSource: decision.verificationSource === 'deterministic' ? 'deterministic' : 'genlayer',
+    reviewedByType: decision.status === 'pending' ? undefined : 'automation',
+    reviewedAt: decision.status === 'pending' ? undefined : request.nowIso,
+    verificationReference: decision.reference,
+    verificationTxHash: decision.verificationTxHash,
+  };
+}
+
+export function createQuestArenaRuntime(mode: QuestArenaRuntimeMode = appEnv.runtimeMode): QuestArenaRuntimeAdapter {
+  const resolvedMode = mode === 'hybrid' && isHybridRuntimeConfigured() ? 'hybrid' : 'local';
+  const arc = resolvedMode === 'hybrid'
+    ? createHybridArcSettlementAdapter()
+    : createLocalArcSettlementAdapter();
+  const genlayer = resolvedMode === 'hybrid'
+    ? createHybridGenLayerVerificationAdapter()
+    : createLocalGenLayerVerificationAdapter();
+
+  return {
+    mode: resolvedMode,
+    createQuestDraft(input: QuestDraftInput, clientAddress: string, nowIso: string) {
+      return createQuestFromDraft(input, clientAddress, nowIso);
+    },
+    updateQuestDraft(existingQuest: Quest, input: QuestDraftInput, clientAddress: string, nowIso: string) {
+      return updateQuestDraftFromInput(existingQuest, input, clientAddress, nowIso);
+    },
+    quoteFunding(quest: Quest): CampaignFundingQuote {
+      return arc.quoteFunding(quest);
+    },
+    async fundQuest(quest: Quest) {
+      return arc.fundQuest(quest);
+    },
+    async cancelPendingQuest(quest: Quest) {
+      return arc.cancelPendingQuest(quest);
+    },
+    async assessSubmission(request: VerificationRequest) {
+      if (resolvedMode === 'local') {
+        return createSubmissionRecord(
+          request.quest,
+          request.submissionInput,
+          request.existingSubmissions,
+          request.nowIso,
+        );
+      }
+
+      const decision = await genlayer.verifySubmission(request);
+      return buildSubmissionFromDecision(request, decision);
+    },
+    async reviewSubmission(submission: Submission, decision: 'approved' | 'rejected', nowIso: string, review) {
+      if (resolvedMode === 'hybrid' && submission.verificationReference) {
+        await submitManualDecisionToOrchestrator({
+          submissionId: submission.id,
+          decision,
+          actorType: review.actorType === 'automation' ? 'operator' : review.actorType,
+          actorAddress: review.actorAddress,
+        });
+      }
+
+      return applySubmissionDecision(submission, decision, nowIso, review);
+    },
+    async claimSubmissionReward(quest, submission) {
+      return arc.claimApprovedSubmission(quest, submission);
+    },
+    async syncQuests(quests, submissions) {
+      if (resolvedMode === 'local') {
+        return hydrateQuests(quests, submissions);
+      }
+
+      return arc.syncQuests(quests, submissions);
+    },
+    async syncSubmissions(quests, submissions) {
+      if (resolvedMode === 'local') {
+        return submissions;
+      }
+
+      return genlayer.syncSubmissions(quests, submissions);
+    },
+  };
+}

@@ -1,0 +1,23 @@
+{
+  "chainId": 5042002,
+  "escrowAddress": "0x7f13bce75c71c5ddda43d69392534820614c6290",
+  "usdcAddress": "0x3600000000000000000000000000000000000000",
+  "eurcAddress": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a",
+  "supportedTokens": [
+    {
+      "symbol": "USDC",
+      "address": "0x3600000000000000000000000000000000000000",
+      "decimals": 6
+    },
+    {
+      "symbol": "EURC",
+      "address": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a",
+      "decimals": 6
+    }
+  ],
+  "operatorAddress": "0xa64f1832D8Dd4F8c6Ad434D3942a09fEFc9ad2b3",
+  "payoutSignerAddress": "0xa64f1832D8Dd4F8c6Ad434D3942a09fEFc9ad2b3",
+  "treasuryAddress": "0xa64f1832D8Dd4F8c6Ad434D3942a09fEFc9ad2b3",
+  "txHash": "0xfa553cfaabdc630ad9473f37148800e60db7bfd939aa662ed8cabc72b56d7384",
+  "deployedAt": "2026-04-11T17:52:31.571Z"
+}

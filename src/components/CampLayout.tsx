@@ -31,8 +31,8 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
                 </button>
               )}
               <button onClick={() => { setRole(null); navigate('/'); }} className="flex items-center gap-2">
-                <img src={foxMascot} alt="Camp Haven" width={36} height={36} className="rounded-full" />
-                <span className="font-heading text-xl font-bold text-foreground">Camp Haven</span>
+                <img src={foxMascot} alt="Questfire" width={36} height={36} className="rounded-full" />
+                <span className="font-heading text-xl font-bold text-foreground">Questfire</span>
               </button>
               {role && (
                 <span className="badge-wooden text-xs ml-2 capitalize">{role}</span>
@@ -41,11 +41,7 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
             <div className="flex items-center gap-3">
               {role && (
                 <button
-                  onClick={() => {
-                    if (role === 'client') navigate('/client');
-                    else if (role === 'participant') navigate('/participant/dashboard');
-                    else if (role === 'admin') navigate('/admin');
-                  }}
+                  onClick={() => navigate('/')}
                   className="p-2 rounded-lg hover:bg-muted transition-colors"
                 >
                   <Home className="w-5 h-5 text-foreground" />

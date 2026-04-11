@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import CampLayout from '@/components/CampLayout';
 import ValidationPipeline from '@/components/ValidationPipeline';
-import { mockSubmissions } from '@/data/mockData';
+import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { CheckCircle, XCircle, Loader2 } from 'lucide-react';
 
 export default function ManualOverrideQueue() {
   const [decisions, setDecisions] = useState<Record<string, 'approved' | 'rejected'>>({});
   const [processing, setProcessing] = useState<string | null>(null);
+  const { submissions, reviewSubmission, fallbackModeEnabled } = useQuestArena();
 
-  const pendingSubs = mockSubmissions.filter((s) => s.status === 'pending');
+  const pendingSubs = submissions.filter((s) => s.requiresFallbackReview);
 
   const handleDecision = async (id: string, decision: 'approved' | 'rejected') => {
     setProcessing(id);
-    await new Promise((r) => setTimeout(r, 1200));
+    await new Promise((r) => setTimeout(r, 400));
+    await reviewSubmission(id, decision, { actorType: 'operator' });
     setDecisions((prev) => ({ ...prev, [id]: decision }));
     setProcessing(null);
   };
@@ -20,6 +22,14 @@ export default function ManualOverrideQueue() {
   return (
     <CampLayout title="Manual Override Queue">
       <div className="max-w-2xl mx-auto space-y-4">
+        {!fallbackModeEnabled && (
+          <div className="paper-card p-4">
+            <p className="text-sm font-body text-muted-foreground">
+              Fallback mode is disabled. This queue is dormant until platform operators turn fallback mode on.
+            </p>
+          </div>
+        )}
+
         {pendingSubs.map((s) => {
           const decided = decisions[s.id];
           return (

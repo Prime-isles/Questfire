@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
-import { mockQuests } from '@/data/mockData';
+import { useQuestArena } from '@/contexts/QuestArenaContext';
+import { useWallet } from '@/contexts/WalletContext';
+import { DEFAULT_PARTICIPANT_ADDRESS, getAttemptSummary, resolveActorAddress } from '@/lib/quest-arena';
 import { Upload, CheckCircle, Loader2 } from 'lucide-react';
 
 export default function SubmitProof() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const quest = mockQuests.find((q) => q.id === id);
+  const { getQuest, submitSubmission, submissions } = useQuestArena();
+  const { address } = useWallet();
+  const quest = id ? getQuest(id) : undefined;
   const [file, setFile] = useState<File | null>(null);
   const [textProof, setTextProof] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -17,10 +21,19 @@ export default function SubmitProof() {
     return <CampLayout title="Quest Not Found"><p className="text-muted-foreground font-body">This quest doesn't exist.</p></CampLayout>;
   }
 
+  const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
+  const attempts = getAttemptSummary(quest, submissions, participantAddress);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-    await new Promise((r) => setTimeout(r, 2000));
+    await submitSubmission({
+      questId: quest.id,
+      participantAddress,
+      proofUrl: file?.name ?? '',
+      proofText: textProof,
+    });
+    await new Promise((r) => setTimeout(r, 400));
     setIsSubmitting(false);
     setSubmitted(true);
   };
@@ -50,7 +63,18 @@ export default function SubmitProof() {
               Task Type: <span className="font-heading font-semibold text-foreground capitalize">{quest.taskType}</span>
             </p>
             <p className="text-sm text-muted-foreground font-body">
-              Reward: <span className="font-heading font-semibold text-terracotta">{quest.rewardPerSubmission} USDC</span>
+              Reward: <span className="font-heading font-semibold text-terracotta">{quest.rewardPerSubmission} {quest.rewardTokenSymbol}</span>
+            </p>
+            <p className="text-sm text-muted-foreground font-body">
+              Attempts Remaining: <span className="font-heading font-semibold text-foreground">{attempts.remainingAttempts}</span>
+            </p>
+            {quest.taskType === 'text' && (
+              <p className="text-sm text-muted-foreground font-body">
+                Word Rules: <span className="font-heading font-semibold text-foreground">{quest.textMinimumWords ?? 0}{quest.textMaximumWords ? `-${quest.textMaximumWords}` : '+'} words</span>
+              </p>
+            )}
+            <p className="text-sm text-muted-foreground font-body">
+              Window: <span className="font-heading font-semibold text-foreground">{new Date(quest.startDate).toLocaleString()} to {new Date(quest.endDate).toLocaleString()}</span>
             </p>
           </div>
 

@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { Camera, Video, Monitor, FileText, Users, Clock, Coins } from 'lucide-react';
-import type { Quest } from '@/data/mockData';
+import type { Quest } from '@/lib/quest-arena';
 
 const typeIcons = {
   photo: Camera,
@@ -16,14 +16,31 @@ const typeLabels = {
   text: 'Text',
 };
 
-export default function QuestCard({ quest, linkBase }: { quest: Quest; linkBase: string }) {
+const statusLabels: Record<Quest['status'], string> = {
+  draft: 'draft',
+  pending_approval: 'approval pending',
+  scheduled: 'scheduled',
+  active: 'active',
+  completed: 'completed',
+  terminated: 'terminated',
+};
+
+export default function QuestCard({
+  quest,
+  linkBase,
+  linkTo,
+}: {
+  quest: Quest;
+  linkBase: string;
+  linkTo?: string;
+}) {
   const navigate = useNavigate();
   const Icon = typeIcons[quest.taskType];
   const slotsLeft = quest.maxParticipants - quest.currentParticipants;
 
   return (
     <button
-      onClick={() => navigate(`${linkBase}/${quest.id}`)}
+      onClick={() => navigate(linkTo ?? `${linkBase}/${quest.id}`)}
       className="wood-card p-5 text-left w-full hover:shadow-xl hover:-translate-y-1 active:translate-y-0 active:scale-[0.99] group"
     >
       <div className="flex items-start justify-between mb-3">
@@ -36,9 +53,13 @@ export default function QuestCard({ quest, linkBase }: { quest: Quest; linkBase:
           </span>
         </div>
         <span className={`text-xs font-heading font-semibold px-2 py-0.5 rounded-md ${
-          quest.status === 'active' ? 'bg-sage-light text-sage' : 'bg-muted text-muted-foreground'
+          quest.status === 'active'
+            ? 'bg-sage-light text-sage'
+            : quest.status === 'pending_approval'
+              ? 'bg-amber-100 text-amber-700'
+              : 'bg-muted text-muted-foreground'
         }`}>
-          {quest.status}
+          {statusLabels[quest.status]}
         </span>
       </div>
       <h3 className="font-heading text-lg font-bold text-foreground mb-2 group-hover:text-sage transition-colors">
@@ -50,7 +71,7 @@ export default function QuestCard({ quest, linkBase }: { quest: Quest; linkBase:
       <div className="flex items-center gap-4 text-xs text-muted-foreground font-body">
         <span className="flex items-center gap-1">
           <Coins className="w-3.5 h-3.5 text-terracotta" />
-          {quest.rewardPerSubmission} USDC
+          {quest.rewardPerSubmission} {quest.rewardTokenSymbol}
         </span>
         <span className="flex items-center gap-1">
           <Users className="w-3.5 h-3.5" />
@@ -58,7 +79,7 @@ export default function QuestCard({ quest, linkBase }: { quest: Quest; linkBase:
         </span>
         <span className="flex items-center gap-1">
           <Clock className="w-3.5 h-3.5" />
-          {new Date(quest.endDate).toLocaleDateString()}
+          {new Date(quest.endDate).toLocaleString()}
         </span>
       </div>
     </button>

@@ -50,9 +50,9 @@ export default function RoleSelect() {
   return (
     <CampLayout>
       <div className="max-w-2xl mx-auto text-center pt-8">
-        <img src={foxMascot} alt="Camp Haven mascot" width={120} height={120} className="mx-auto mb-6" />
+        <img src={foxMascot} alt="Questfire mascot" width={120} height={120} className="mx-auto mb-6" />
         <h1 className="text-4xl md:text-5xl font-heading font-bold text-foreground mb-3">
-          Welcome to Camp Haven
+          Welcome to Questfire
         </h1>
         <p className="text-lg text-muted-foreground font-body mb-10">
           Complete quests, earn rewards, and explore the great outdoors.

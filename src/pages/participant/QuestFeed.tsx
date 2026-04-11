@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import CampLayout from '@/components/CampLayout';
 import QuestCard from '@/components/QuestCard';
-import { mockQuests } from '@/data/mockData';
-import type { TaskType } from '@/data/mockData';
+import { useQuestArena } from '@/contexts/QuestArenaContext';
+import type { TaskType } from '@/lib/quest-arena';
 import { Search } from 'lucide-react';
 
 const filters: { value: TaskType | 'all'; label: string }[] = [
@@ -16,8 +16,9 @@ const filters: { value: TaskType | 'all'; label: string }[] = [
 export default function QuestFeed() {
   const [filter, setFilter] = useState<TaskType | 'all'>('all');
   const [search, setSearch] = useState('');
+  const { quests: allQuests } = useQuestArena();
 
-  const quests = mockQuests
+  const quests = allQuests
     .filter((q) => q.status === 'active')
     .filter((q) => filter === 'all' || q.taskType === filter)
     .filter((q) => q.title.toLowerCase().includes(search.toLowerCase()));

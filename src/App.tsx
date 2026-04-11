@@ -9,6 +9,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WalletProvider } from "@/contexts/WalletContext";
 import { RoleProvider } from "@/contexts/RoleContext";
+import { QuestArenaProvider } from "@/contexts/QuestArenaContext";
 
 import RoleSelect from "./pages/RoleSelect";
 import ClientDashboard from "./pages/client/ClientDashboard";
@@ -36,26 +37,28 @@ const App = () => (
       })}>
         <TooltipProvider>
           <WalletProvider>
-            <RoleProvider>
-              <Toaster />
-              <Sonner />
-              <BrowserRouter>
-                <Routes>
-                  <Route path="/" element={<RoleSelect />} />
-                  <Route path="/client" element={<ClientDashboard />} />
-                  <Route path="/client/create" element={<CreateQuest />} />
-                  <Route path="/client/fund" element={<FundBudget />} />
-                  <Route path="/participant" element={<QuestFeed />} />
-                  <Route path="/participant/dashboard" element={<ParticipantDashboard />} />
-                  <Route path="/participant/quest/:id" element={<QuestDetail />} />
-                  <Route path="/participant/submit/:id" element={<SubmitProof />} />
-                  <Route path="/participant/submissions" element={<MySubmissions />} />
-                  <Route path="/admin" element={<AdminDashboard />} />
-                  <Route path="/admin/queue" element={<ManualOverrideQueue />} />
-                  <Route path="*" element={<NotFound />} />
-                </Routes>
-              </BrowserRouter>
-            </RoleProvider>
+            <QuestArenaProvider>
+              <RoleProvider>
+                <Toaster />
+                <Sonner />
+                <BrowserRouter>
+                  <Routes>
+                    <Route path="/" element={<RoleSelect />} />
+                    <Route path="/client" element={<ClientDashboard />} />
+                    <Route path="/client/create" element={<CreateQuest />} />
+                    <Route path="/client/fund" element={<FundBudget />} />
+                    <Route path="/participant" element={<QuestFeed />} />
+                    <Route path="/participant/dashboard" element={<ParticipantDashboard />} />
+                    <Route path="/participant/quest/:id" element={<QuestDetail />} />
+                    <Route path="/participant/submit/:id" element={<SubmitProof />} />
+                    <Route path="/participant/submissions" element={<MySubmissions />} />
+                    <Route path="/admin" element={<AdminDashboard />} />
+                    <Route path="/admin/queue" element={<ManualOverrideQueue />} />
+                    <Route path="*" element={<NotFound />} />
+                  </Routes>
+                </BrowserRouter>
+              </RoleProvider>
+            </QuestArenaProvider>
           </WalletProvider>
         </TooltipProvider>
       </RainbowKitProvider>

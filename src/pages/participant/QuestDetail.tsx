@@ -1,14 +1,18 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
-import { mockQuests } from '@/data/mockData';
+import { useQuestArena } from '@/contexts/QuestArenaContext';
+import { useWallet } from '@/contexts/WalletContext';
 import { Camera, Video, Monitor, FileText, Users, Clock, Coins, Calendar } from 'lucide-react';
+import { DEFAULT_PARTICIPANT_ADDRESS, getAttemptSummary, resolveActorAddress } from '@/lib/quest-arena';
 
 const typeIcons = { photo: Camera, video: Video, screenshot: Monitor, text: FileText };
 
 export default function QuestDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const quest = mockQuests.find((q) => q.id === id);
+  const { getQuest, submissions } = useQuestArena();
+  const { address } = useWallet();
+  const quest = id ? getQuest(id) : undefined;
 
   if (!quest) {
     return <CampLayout title="Quest Not Found"><p className="text-muted-foreground font-body">This quest doesn't exist.</p></CampLayout>;
@@ -16,6 +20,8 @@ export default function QuestDetail() {
 
   const Icon = typeIcons[quest.taskType];
   const slotsLeft = quest.maxParticipants - quest.currentParticipants;
+  const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
+  const attempts = getAttemptSummary(quest, submissions, participantAddress);
 
   return (
     <CampLayout>
@@ -38,7 +44,7 @@ export default function QuestDetail() {
               <Coins className="w-5 h-5 text-terracotta" />
               <div>
                 <p className="text-xs text-muted-foreground font-body">Reward</p>
-                <p className="font-heading font-bold text-foreground">{quest.rewardPerSubmission} USDC</p>
+                <p className="font-heading font-bold text-foreground">{quest.rewardPerSubmission} {quest.rewardTokenSymbol}</p>
               </div>
             </div>
             <div className="paper-card p-4 flex items-center gap-3">
@@ -52,25 +58,49 @@ export default function QuestDetail() {
               <Calendar className="w-5 h-5 text-pink" />
               <div>
                 <p className="text-xs text-muted-foreground font-body">Start</p>
-                <p className="font-heading font-bold text-foreground">{new Date(quest.startDate).toLocaleDateString()}</p>
+                <p className="font-heading font-bold text-foreground">{new Date(quest.startDate).toLocaleString()}</p>
               </div>
             </div>
             <div className="paper-card p-4 flex items-center gap-3">
               <Clock className="w-5 h-5 text-wood" />
               <div>
                 <p className="text-xs text-muted-foreground font-body">Deadline</p>
-                <p className="font-heading font-bold text-foreground">{new Date(quest.endDate).toLocaleDateString()}</p>
+                <p className="font-heading font-bold text-foreground">{new Date(quest.endDate).toLocaleString()}</p>
+              </div>
+            </div>
+            <div className="paper-card p-4 flex items-center gap-3">
+              <Users className="w-5 h-5 text-sage" />
+              <div>
+                <p className="text-xs text-muted-foreground font-body">Retries Left</p>
+                <p className="font-heading font-bold text-foreground">{attempts.remainingAttempts} / {quest.maxAttemptsPerParticipant}</p>
+              </div>
+            </div>
+            <div className="paper-card p-4 flex items-center gap-3">
+              <FileText className="w-5 h-5 text-pink" />
+              <div>
+                <p className="text-xs text-muted-foreground font-body">Text Rules</p>
+                <p className="font-heading font-bold text-foreground">
+                  {quest.taskType === 'text'
+                    ? `${quest.textMinimumWords ?? 0}${quest.textMaximumWords ? `-${quest.textMaximumWords}` : '+'} words`
+                    : 'Not required'}
+                </p>
               </div>
             </div>
           </div>
 
           {quest.status === 'active' && slotsLeft > 0 ? (
             <button onClick={() => navigate(`/participant/submit/${quest.id}`)} className="btn-camp w-full">
-              Submit Proof →
+              {'Submit Proof ->'}
             </button>
           ) : (
             <div className="text-center py-3 rounded-lg bg-muted text-muted-foreground font-body text-sm">
-              {slotsLeft === 0 ? 'Quest is full' : 'Quest is not active'}
+              {slotsLeft === 0
+                ? 'Quest is full'
+                : quest.status === 'scheduled'
+                  ? 'Quest has not started yet'
+                  : quest.status === 'pending_approval'
+                    ? 'Quest approval is pending'
+                    : 'Quest is not active'}
             </div>
           )}
         </div>

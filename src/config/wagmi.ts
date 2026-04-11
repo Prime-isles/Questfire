@@ -1,9 +1,10 @@
 import '@rainbow-me/rainbowkit/styles.css';
 import { getDefaultConfig } from '@rainbow-me/rainbowkit';
-import { mainnet, polygon, optimism, arbitrum } from 'wagmi/chains';
+import { appEnv } from '@/lib/env';
+import { arcTestnet } from '@/lib/protocol/arc-network';
 
 export const config = getDefaultConfig({
-  appName: 'Camp Haven',
-  projectId: 'demo_project_id',
-  chains: [mainnet, polygon, optimism, arbitrum],
+  appName: 'Questfire',
+  projectId: appEnv.walletConnectProjectId || 'demo_project_id',
+  chains: [arcTestnet],
 });

@@ -1,0 +1,121 @@
+import type {
+  ReviewActorType,
+  Quest,
+  QuestDraftInput,
+  StableTokenSymbol,
+  Submission,
+  SubmissionInput,
+} from '@/lib/quest-arena';
+import type { QuestArenaRuntimeMode } from '@/lib/env';
+
+export interface CampaignFundingQuote {
+  budgetAmount: number;
+  platformFeeAmount: number;
+  totalAmount: number;
+  rewardTokenSymbol: StableTokenSymbol;
+  gasTokenSymbol: 'USDC';
+  settlementNetwork: 'arc';
+}
+
+export interface VerificationDecision {
+  submissionId?: string;
+  status: Submission['status'];
+  validationStage: Submission['validationStage'];
+  rejectionReason?: string;
+  payoutStatus: Submission['payoutStatus'];
+  payoutEta?: string;
+  verificationSource: 'genlayer' | 'manual' | 'deterministic';
+  reference?: string;
+  verificationTxHash?: `0x${string}`;
+  confidence?: number;
+}
+
+export interface ArcPayoutReceipt {
+  chainId: number;
+  txHash: `0x${string}` | '';
+  settlementNetwork: 'arc';
+  escrowAddress: `0x${string}` | '';
+}
+
+export interface ArcFundingReceipt {
+  chainId: number;
+  txHash: `0x${string}` | '';
+  settlementNetwork: 'arc';
+  escrowAddress: `0x${string}` | '';
+}
+
+export interface VerificationRequest {
+  quest: Quest;
+  submissionInput: SubmissionInput;
+  existingSubmissions: Submission[];
+  nowIso: string;
+}
+
+export interface HybridSubmissionSnapshot {
+  submissionId: string;
+  jobId: string;
+  status:
+    | 'submitted'
+    | 'finalized-approved'
+    | 'finalized-rejected'
+    | 'manual-review'
+    | 'paid'
+    | 'failed';
+  attempts: number;
+  genlayerTxHash: `0x${string}`;
+  arcPayoutTxHash?: `0x${string}`;
+  decisionStatus?: 'approved' | 'rejected';
+  decisionConfidence?: number;
+  decisionReason?: string;
+  decisionSummary?: string;
+  decisionSource?: Submission['decisionSource'];
+  reviewedByType?: Submission['reviewedByType'];
+  reviewedByAddress?: Submission['reviewedByAddress'];
+  finalizedAt?: string;
+  updatedAt: string;
+}
+
+export interface ClaimAuthorizationReceipt {
+  chainId: number;
+  settlementNetwork: 'arc';
+  escrowAddress: `0x${string}` | '';
+  recipient: `0x${string}`;
+  amount: string;
+  deadline: string;
+  signature: `0x${string}`;
+}
+
+export interface GenLayerVerificationAdapter {
+  verifySubmission(request: VerificationRequest): Promise<VerificationDecision>;
+  syncSubmissions(quests: Quest[], submissions: Submission[]): Promise<Submission[]>;
+}
+
+export interface ArcSettlementAdapter {
+  quoteFunding(quest: Quest): CampaignFundingQuote;
+  fundQuest(quest: Quest): Promise<ArcFundingReceipt>;
+  cancelPendingQuest(quest: Quest): Promise<ArcFundingReceipt>;
+  claimApprovedSubmission(quest: Quest, submission: Submission): Promise<ArcPayoutReceipt>;
+  syncQuests(quests: Quest[], submissions: Submission[]): Promise<Quest[]>;
+}
+
+export interface QuestArenaRuntimeAdapter {
+  mode: QuestArenaRuntimeMode;
+  createQuestDraft(input: QuestDraftInput, clientAddress: string, nowIso: string): Quest;
+  updateQuestDraft(existingQuest: Quest, input: QuestDraftInput, clientAddress: string, nowIso: string): Quest;
+  quoteFunding(quest: Quest): CampaignFundingQuote;
+  fundQuest(quest: Quest): Promise<ArcFundingReceipt>;
+  cancelPendingQuest(quest: Quest): Promise<ArcFundingReceipt>;
+  assessSubmission(request: VerificationRequest): Promise<Submission>;
+  reviewSubmission(
+    submission: Submission,
+    decision: 'approved' | 'rejected',
+    nowIso: string,
+    review: {
+      actorType: ReviewActorType;
+      actorAddress?: string;
+    },
+  ): Promise<Submission>;
+  claimSubmissionReward(quest: Quest, submission: Submission): Promise<ArcPayoutReceipt>;
+  syncQuests(quests: Quest[], submissions: Submission[]): Promise<Quest[]>;
+  syncSubmissions(quests: Quest[], submissions: Submission[]): Promise<Submission[]>;
+}

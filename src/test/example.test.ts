@@ -1,7 +1,238 @@
-import { describe, it, expect } from "vitest";
+import { describe, expect, it } from 'vitest';
+import { createInitialQuestArenaState, stripLegacyDemoData } from '@/data/seedData';
+import {
+  applySubmissionDecision,
+  calculateFundingTotal,
+  createQuestFromDraft,
+  createSubmissionRecord,
+  deriveQuestMetrics,
+  updateQuestDraftFromInput,
+  validateSubmission,
+} from '@/lib/quest-arena';
+import { createQuestArenaRuntime } from '@/lib/protocol/runtime';
 
-describe("example", () => {
-  it("should pass", () => {
-    expect(true).toBe(true);
+function createBaseQuestDraft(overrides: Partial<Parameters<typeof createQuestFromDraft>[0]> = {}) {
+  return {
+    title: 'Quest',
+    description: 'Quest description',
+    taskType: 'text' as const,
+    rewardTokenSymbol: 'USDC' as const,
+    rewardTokenAddress: '0x3600000000000000000000000000000000000000' as `0x${string}`,
+    rewardTokenDecimals: 6,
+    rewardPerSubmission: '25',
+    maxParticipants: 10,
+    maxAttemptsPerParticipant: 1,
+    startDate: '2026-04-01T09:00:00.000Z',
+    endDate: '2026-04-30T09:00:00.000Z',
+    totalBudget: '250',
+    ...overrides,
+  };
+}
+
+describe('quest arena engine', () => {
+  it('calculates platform fee-inclusive funding total', () => {
+    expect(calculateFundingTotal(2_500)).toBe(2_550);
+  });
+
+  it('keeps valid text submissions in the GenLayer review path', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Story Quest',
+      textMinimumWords: 3,
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const activeQuest = { ...quest, fundedAt: '2026-04-01T09:05:00.000Z', status: 'active' as const };
+
+    const result = validateSubmission(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xparticipant',
+      proofUrl: '',
+      proofText: 'This story clears the configured minimum.',
+    }, [], '2026-04-02T10:00:00.000Z');
+
+    expect(result.status).toBe('pending');
+    expect(result.validationStage).toBe('ai');
+  });
+
+  it('allows a retry after a rejection when the quest policy permits it', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Photo Quest',
+      taskType: 'photo',
+      rewardPerSubmission: '25',
+      maxParticipants: 5,
+      maxAttemptsPerParticipant: 2,
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const activeQuest = { ...quest, fundedAt: '2026-04-01T09:05:00.000Z', status: 'active' as const };
+    const first = createSubmissionRecord(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xparticipant',
+      proofUrl: 'proof.png',
+    }, [], '2026-04-02T10:00:00.000Z');
+    const rejected = applySubmissionDecision(first, 'rejected', '2026-04-02T10:30:00.000Z');
+
+    const retry = validateSubmission(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xparticipant',
+      proofUrl: 'proof-2.png',
+    }, [rejected], '2026-04-02T11:00:00.000Z');
+
+    expect(retry.status).toBe('pending');
+  });
+
+  it('recomputes quest metrics after manual approval', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Video Quest',
+      taskType: 'video',
+      rewardPerSubmission: '50',
+      maxParticipants: 5,
+      totalBudget: '500',
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const activeQuest = { ...quest, fundedAt: '2026-04-01T09:05:00.000Z', status: 'active' as const };
+    const pending = createSubmissionRecord(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xparticipant',
+      proofUrl: 'video.mp4',
+    }, [], '2026-04-02T10:00:00.000Z');
+
+    const approved = applySubmissionDecision(pending, 'approved', '2026-04-02T11:00:00.000Z');
+    const hydratedQuest = deriveQuestMetrics(activeQuest, [approved]);
+
+    expect(hydratedQuest.submissionCount).toBe(1);
+    expect(hydratedQuest.payoutTotal).toBe(50);
+    expect(hydratedQuest.budgetRemaining).toBe(450);
+    expect(hydratedQuest.approvalRate).toBe(100);
+  });
+
+  it('produces Arc funding quotes through the runtime adapter', () => {
+    const runtime = createQuestArenaRuntime('local');
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Infra Quest',
+      taskType: 'photo',
+      rewardPerSubmission: '20',
+      totalBudget: '1000',
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const quote = runtime.quoteFunding(quest);
+
+    expect(quote.settlementNetwork).toBe('arc');
+    expect(quote.rewardTokenSymbol).toBe('USDC');
+    expect(quote.gasTokenSymbol).toBe('USDC');
+    expect(quote.platformFeeAmount).toBe(20);
+    expect(quote.totalAmount).toBe(1_020);
+  });
+
+  it('keeps exact stablecoin units for draft budgets', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      totalBudget: '2',
+      rewardPerSubmission: '0.5',
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    expect(quest.totalBudget).toBe(2);
+    expect(quest.totalBudgetUnits).toBe('2000000');
+    expect(quest.platformFeeAmount).toBe(0.04);
+    expect(quest.platformFeeAmountUnits).toBe('40000');
+  });
+
+  it('lets draft quests be edited without changing identity', () => {
+    const original = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Old Quest',
+      totalBudget: '2',
+      rewardPerSubmission: '0.5',
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const updated = updateQuestDraftFromInput(original, createBaseQuestDraft({
+      title: 'Updated Quest',
+      totalBudget: '3',
+      rewardPerSubmission: '0.75',
+      maxAttemptsPerParticipant: 2,
+    }), '0xclient', '2026-04-01T10:00:00.000Z');
+
+    expect(updated.id).toBe(original.id);
+    expect(updated.createdAt).toBe(original.createdAt);
+    expect(updated.title).toBe('Updated Quest');
+    expect(updated.totalBudget).toBe(3);
+    expect(updated.totalBudgetUnits).toBe('3000000');
+    expect(updated.rewardPerSubmissionUnits).toBe('750000');
+    expect(updated.maxAttemptsPerParticipant).toBe(2);
+  });
+
+  it('activates hybrid runtime when the deployed stack is configured', () => {
+    const runtime = createQuestArenaRuntime('hybrid');
+
+    expect(runtime.mode).toBe('hybrid');
+  });
+
+  it('starts with an empty catalog instead of seeded demo quests', () => {
+    const initialState = createInitialQuestArenaState();
+
+    expect(initialState.quests).toHaveLength(0);
+    expect(initialState.submissions).toHaveLength(0);
+  });
+
+  it('strips legacy seeded quests from persisted state', () => {
+    const migrated = stripLegacyDemoData({
+      quests: [
+        {
+          id: 'q1',
+          title: 'Legacy Demo Quest',
+          description: 'Should be removed',
+          taskType: 'photo',
+          rewardTokenSymbol: 'USDC',
+          rewardTokenAddress: '0x3600000000000000000000000000000000000000',
+          rewardTokenDecimals: 6,
+          rewardPerSubmission: 10,
+          rewardPerSubmissionUnits: '10000000',
+          maxParticipants: 10,
+          maxAttemptsPerParticipant: 1,
+          currentParticipants: 0,
+          startDate: '2026-04-01T00:00:00.000Z',
+          endDate: '2026-04-30T00:00:00.000Z',
+          totalBudget: 100,
+          totalBudgetUnits: '100000000',
+          budgetRemaining: 100,
+          budgetRemainingUnits: '100000000',
+          submissionCount: 0,
+          approvalRate: 0,
+          payoutTotal: 0,
+          payoutTotalUnits: '0',
+          status: 'active',
+          clientAddress: '0xclient',
+          createdAt: '2026-04-01T00:00:00.000Z',
+          fundedAt: '2026-04-01T00:00:01.000Z',
+          platformFeeBps: 200,
+          platformFeeAmount: 2,
+          platformFeeAmountUnits: '2000000',
+        },
+        createQuestFromDraft(createBaseQuestDraft({
+          title: 'Real Quest',
+        }), '0xclient', '2026-04-01T00:00:00.000Z'),
+      ],
+      submissions: [
+        {
+          id: 's1',
+          questId: 'q1',
+          questTitle: 'Legacy Demo Quest',
+          participantAddress: '0xparticipant',
+          proofType: 'photo',
+          proofUrl: 'demo.png',
+          status: 'approved',
+          payoutStatus: 'paid',
+          validationStage: 'decision',
+          submittedAt: '2026-04-02T00:00:00.000Z',
+          reward: 10,
+          rewardUnits: '10000000',
+          rewardTokenSymbol: 'USDC',
+        },
+      ],
+      pendingFundingQuestId: 'q1',
+      fallbackModeEnabled: true,
+    });
+
+    expect(migrated.quests).toHaveLength(1);
+    expect(migrated.quests[0].title).toBe('Real Quest');
+    expect(migrated.submissions).toHaveLength(0);
+    expect(migrated.pendingFundingQuestId).toBeNull();
+    expect(migrated.fallbackModeEnabled).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { Check, X, Loader2, Circle } from 'lucide-react';
-import type { ValidationStage, SubmissionStatus } from '@/data/mockData';
+import type { ValidationStage, SubmissionStatus } from '@/lib/quest-arena';
 
 interface Props {
   stage: ValidationStage;
