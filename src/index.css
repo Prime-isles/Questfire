@@ -1,96 +1,61 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Definition of the design system. All colors, gradients, fonts, etc should be defined here. 
-All colors MUST be HSL.
-*/
-
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 40 33% 96%;
+    --foreground: 25 30% 18%;
 
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card: 40 40% 95%;
+    --card-foreground: 25 30% 18%;
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
+    --popover: 40 33% 96%;
+    --popover-foreground: 25 30% 18%;
 
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
+    --primary: 143 25% 45%;
+    --primary-foreground: 40 33% 96%;
 
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
+    --secondary: 15 55% 53%;
+    --secondary-foreground: 40 33% 96%;
 
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted: 35 30% 88%;
+    --muted-foreground: 25 15% 45%;
 
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
+    --accent: 350 40% 75%;
+    --accent-foreground: 25 30% 18%;
 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 65% 51%;
+    --destructive-foreground: 40 33% 96%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
+    --border: 35 25% 80%;
+    --input: 35 25% 80%;
+    --ring: 143 25% 45%;
 
-    --radius: 0.5rem;
+    --radius: 0.75rem;
 
-    --sidebar-background: 0 0% 98%;
+    --wood: 30 35% 40%;
+    --wood-foreground: 40 33% 96%;
+    --wood-light: 35 40% 72%;
+    --cream: 40 40% 95%;
+    --sage: 143 25% 45%;
+    --sage-light: 143 20% 85%;
+    --terracotta: 15 55% 53%;
+    --terracotta-light: 15 45% 85%;
+    --pink: 350 40% 75%;
+    --pink-light: 350 35% 92%;
+    --bark: 25 30% 28%;
 
-    --sidebar-foreground: 240 5.3% 26.1%;
-
-    --sidebar-primary: 240 5.9% 10%;
-
-    --sidebar-primary-foreground: 0 0% 98%;
-
-    --sidebar-accent: 240 4.8% 95.9%;
-
-    --sidebar-accent-foreground: 240 5.9% 10%;
-
-    --sidebar-border: 220 13% 91%;
-
-    --sidebar-ring: 217.2 91.2% 59.8%;
-  }
-
-  .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 224.3 76.3% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-background: 35 30% 88%;
+    --sidebar-foreground: 25 30% 18%;
+    --sidebar-primary: 143 25% 45%;
+    --sidebar-primary-foreground: 40 33% 96%;
+    --sidebar-accent: 35 40% 82%;
+    --sidebar-accent-foreground: 25 30% 18%;
+    --sidebar-border: 35 25% 75%;
+    --sidebar-ring: 143 25% 45%;
   }
 }
 
@@ -98,8 +63,96 @@ All colors MUST be HSL.
   * {
     @apply border-border;
   }
-
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-body;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-heading;
+  }
+}
+
+@layer components {
+  .wood-card {
+    @apply bg-card rounded-xl border-2 border-wood-light shadow-lg;
+    background-image: 
+      repeating-linear-gradient(
+        90deg,
+        transparent,
+        transparent 20px,
+        hsl(var(--wood-light) / 0.15) 20px,
+        hsl(var(--wood-light) / 0.15) 21px
+      );
+    box-shadow: 
+      0 4px 6px -1px hsl(var(--bark) / 0.1),
+      0 2px 4px -2px hsl(var(--bark) / 0.1),
+      inset 0 1px 0 hsl(var(--cream) / 0.5);
+  }
+
+  .paper-card {
+    @apply bg-cream rounded-lg border border-border shadow-md;
+    background-image: 
+      linear-gradient(
+        180deg,
+        hsl(var(--cream)) 0%,
+        hsl(var(--cream) / 0.95) 100%
+      );
+    box-shadow:
+      0 2px 8px hsl(var(--bark) / 0.08),
+      0 1px 2px hsl(var(--bark) / 0.05);
+  }
+
+  .badge-wooden {
+    @apply inline-flex items-center px-3 py-1 rounded-md text-sm font-heading font-semibold;
+    background: linear-gradient(135deg, hsl(var(--wood-light)), hsl(var(--wood)));
+    color: hsl(var(--cream));
+    box-shadow: 0 1px 3px hsl(var(--bark) / 0.3);
+  }
+
+  .btn-camp {
+    @apply inline-flex items-center justify-center px-6 py-3 rounded-xl font-heading font-semibold text-base transition-all duration-200;
+    background: linear-gradient(135deg, hsl(var(--sage)), hsl(143 30% 38%));
+    color: hsl(var(--cream));
+    box-shadow: 0 3px 8px hsl(var(--sage) / 0.3);
+  }
+  .btn-camp:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 5px 12px hsl(var(--sage) / 0.4);
+  }
+
+  .btn-terracotta {
+    @apply inline-flex items-center justify-center px-6 py-3 rounded-xl font-heading font-semibold text-base transition-all duration-200;
+    background: linear-gradient(135deg, hsl(var(--terracotta)), hsl(15 60% 46%));
+    color: hsl(var(--cream));
+    box-shadow: 0 3px 8px hsl(var(--terracotta) / 0.3);
+  }
+  .btn-terracotta:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 5px 12px hsl(var(--terracotta) / 0.4);
+  }
+
+  .forest-bg {
+    background-size: cover;
+    background-position: center;
+    background-attachment: fixed;
+  }
+
+  .pipeline-step {
+    @apply flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors;
+  }
+  .pipeline-step.active {
+    background: hsl(var(--sage-light));
+    color: hsl(var(--sage));
+  }
+  .pipeline-step.completed {
+    background: hsl(var(--sage));
+    color: hsl(var(--cream));
+  }
+  .pipeline-step.pending {
+    background: hsl(var(--muted));
+    color: hsl(var(--muted-foreground));
+  }
+  .pipeline-step.rejected {
+    background: hsl(var(--terracotta-light));
+    color: hsl(var(--terracotta));
   }
 }
