@@ -43,7 +43,7 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
                 <button
                   onClick={() => {
                     if (role === 'client') navigate('/client');
-                    else if (role === 'participant') navigate('/participant');
+                    else if (role === 'participant') navigate('/participant/dashboard');
                     else if (role === 'admin') navigate('/admin');
                   }}
                   className="p-2 rounded-lg hover:bg-muted transition-colors"
@@ -72,12 +72,12 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
 
         {/* Content */}
         <main className="container mx-auto px-4 py-8">
-          {title && (
-            <h1 className="text-3xl md:text-4xl font-heading font-bold text-foreground mb-6 animate-fade-in">
-              {title}
-            </h1>
-          )}
-          <div className="animate-fade-in">
+          <div className="animate-page-in">
+            {title && (
+              <h1 className="text-3xl md:text-4xl font-heading font-bold text-foreground mb-6">
+                {title}
+              </h1>
+            )}
             {children}
           </div>
         </main>

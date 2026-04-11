@@ -18,7 +18,7 @@ const roles = [
     label: 'Participant',
     desc: 'Discover quests, submit proof, and earn rewards.',
     icon: Compass,
-    path: '/participant',
+    path: '/participant/dashboard',
     accent: 'sage' as const,
   },
   {
@@ -59,15 +59,16 @@ export default function RoleSelect() {
         </p>
 
         <div className="grid gap-4">
-          {roles.map((r) => {
+          {roles.map((r, i) => {
             const Icon = r.icon;
             return (
               <button
                 key={r.key}
                 onClick={() => { setRole(r.key); navigate(r.path); }}
-                className={`wood-card p-6 text-left flex items-center gap-5 border-2 transition-all hover:shadow-xl ${accentStyles[r.accent]}`}
+                className={`wood-card p-6 text-left flex items-center gap-5 border-2 hover:shadow-xl hover:-translate-y-1 active:translate-y-0 active:scale-[0.99] animate-stagger-in ${accentStyles[r.accent]}`}
+                style={{ animationDelay: `${i * 100}ms` }}
               >
-                <div className={`p-4 rounded-xl ${iconBg[r.accent]}`}>
+                <div className={`p-4 rounded-xl ${iconBg[r.accent]} transition-transform duration-200`}>
                   <Icon className="w-7 h-7" />
                 </div>
                 <div>
