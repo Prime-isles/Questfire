@@ -1,0 +1,71 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import CampLayout from '@/components/CampLayout';
+import { useWallet } from '@/contexts/WalletContext';
+import { Wallet, CheckCircle, Loader2 } from 'lucide-react';
+
+export default function FundBudget() {
+  const navigate = useNavigate();
+  const { isConnected, connect, isConnecting, balance } = useWallet();
+  const [isFunding, setIsFunding] = useState(false);
+  const [funded, setFunded] = useState(false);
+
+  const handleFund = async () => {
+    setIsFunding(true);
+    await new Promise((r) => setTimeout(r, 2500));
+    setIsFunding(false);
+    setFunded(true);
+  };
+
+  return (
+    <CampLayout title="Fund Quest Budget">
+      <div className="max-w-lg mx-auto">
+        <div className="wood-card p-6 md:p-8 space-y-6">
+          <div className="paper-card p-4 space-y-2">
+            <div className="flex justify-between text-sm font-body">
+              <span className="text-muted-foreground">Quest Budget</span>
+              <span className="font-heading font-bold text-foreground">2,500 USDC</span>
+            </div>
+            <div className="flex justify-between text-sm font-body">
+              <span className="text-muted-foreground">Platform Fee (2%)</span>
+              <span className="font-heading font-bold text-foreground">50 USDC</span>
+            </div>
+            <div className="border-t border-border pt-2 flex justify-between text-sm font-body">
+              <span className="font-heading font-semibold text-foreground">Total</span>
+              <span className="font-heading font-bold text-terracotta">2,550 USDC</span>
+            </div>
+          </div>
+
+          {!isConnected ? (
+            <button onClick={connect} disabled={isConnecting} className="btn-camp w-full">
+              <Wallet className="w-4 h-4 mr-2" />
+              {isConnecting ? 'Connecting Wallet...' : 'Connect Wallet to Fund'}
+            </button>
+          ) : funded ? (
+            <div className="text-center space-y-4">
+              <CheckCircle className="w-16 h-16 text-sage mx-auto" />
+              <p className="font-heading text-xl font-bold text-foreground">Quest Funded!</p>
+              <p className="text-sm text-muted-foreground font-body">Your quest is now live and accepting submissions.</p>
+              <button onClick={() => navigate('/client')} className="btn-camp">
+                Back to Dashboard
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground font-body">
+                Wallet Balance: <span className="font-heading font-semibold text-foreground">{balance}</span>
+              </p>
+              <button onClick={handleFund} disabled={isFunding} className="btn-terracotta w-full">
+                {isFunding ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Processing Transaction...</>
+                ) : (
+                  'Fund 2,550 USDC'
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </CampLayout>
+  );
+}

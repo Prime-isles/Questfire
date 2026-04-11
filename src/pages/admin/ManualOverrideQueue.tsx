@@ -1,0 +1,78 @@
+import { useState } from 'react';
+import CampLayout from '@/components/CampLayout';
+import ValidationPipeline from '@/components/ValidationPipeline';
+import { mockSubmissions } from '@/data/mockData';
+import { CheckCircle, XCircle, Loader2 } from 'lucide-react';
+
+export default function ManualOverrideQueue() {
+  const [decisions, setDecisions] = useState<Record<string, 'approved' | 'rejected'>>({});
+  const [processing, setProcessing] = useState<string | null>(null);
+
+  const pendingSubs = mockSubmissions.filter((s) => s.status === 'pending');
+
+  const handleDecision = async (id: string, decision: 'approved' | 'rejected') => {
+    setProcessing(id);
+    await new Promise((r) => setTimeout(r, 1200));
+    setDecisions((prev) => ({ ...prev, [id]: decision }));
+    setProcessing(null);
+  };
+
+  return (
+    <CampLayout title="Manual Override Queue">
+      <div className="max-w-2xl mx-auto space-y-4">
+        {pendingSubs.map((s) => {
+          const decided = decisions[s.id];
+          return (
+            <div key={s.id} className="wood-card p-5 space-y-4">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h3 className="font-heading text-lg font-bold text-foreground">{s.questTitle}</h3>
+                  <p className="text-xs text-muted-foreground font-body">
+                    From: {s.participantAddress} · {new Date(s.submittedAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <span className="text-sm font-heading font-semibold text-terracotta">{s.reward} USDC</span>
+              </div>
+
+              <ValidationPipeline stage={s.validationStage} status={s.status} />
+
+              <div className="paper-card p-3">
+                <p className="text-xs text-muted-foreground font-body">Proof: <span className="text-foreground">{s.proofUrl || 'Text submission'}</span></p>
+              </div>
+
+              {decided ? (
+                <div className={`flex items-center gap-2 p-3 rounded-lg ${decided === 'approved' ? 'bg-sage-light text-sage' : 'bg-terracotta-light text-terracotta'}`}>
+                  {decided === 'approved' ? <CheckCircle className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
+                  <span className="font-heading font-semibold capitalize">{decided}</span>
+                </div>
+              ) : (
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => handleDecision(s.id, 'approved')}
+                    disabled={processing === s.id}
+                    className="btn-camp flex-1 text-sm py-2"
+                  >
+                    {processing === s.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <><CheckCircle className="w-4 h-4 mr-1" /> Approve</>}
+                  </button>
+                  <button
+                    onClick={() => handleDecision(s.id, 'rejected')}
+                    disabled={processing === s.id}
+                    className="btn-terracotta flex-1 text-sm py-2"
+                  >
+                    {processing === s.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <><XCircle className="w-4 h-4 mr-1" /> Reject</>}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {pendingSubs.length === 0 && (
+          <div className="paper-card p-10 text-center">
+            <p className="text-muted-foreground font-body">No pending submissions to review.</p>
+          </div>
+        )}
+      </div>
+    </CampLayout>
+  );
+}
