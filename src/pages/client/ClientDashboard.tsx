@@ -109,7 +109,7 @@ export default function ClientDashboard() {
             <div>
               <h3 className="text-lg font-heading font-bold text-foreground">Fallback Review</h3>
               <p className="text-sm font-body text-muted-foreground">
-                Platform fallback mode is active. You can review flagged submissions for your own quests.
+                Manual review is active. Review flagged submissions for your quests below.
               </p>
             </div>
             <span className="badge-wooden text-xs">{fallbackQueue.length} queued</span>
@@ -117,7 +117,7 @@ export default function ClientDashboard() {
 
           {fallbackQueue.length === 0 ? (
             <div className="paper-card p-4">
-              <p className="text-sm font-body text-muted-foreground">No client-owned submissions currently need fallback review.</p>
+              <p className="text-sm font-body text-muted-foreground">No submissions need your review right now.</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -134,7 +134,7 @@ export default function ClientDashboard() {
                   </div>
 
                   <p className="text-sm font-body text-muted-foreground">
-                    {submission.rejectionReason || 'GenLayer marked this submission for fallback adjudication.'}
+                    {submission.rejectionReason || 'This submission was flagged for manual review.'}
                   </p>
 
                   <div className="flex gap-3">

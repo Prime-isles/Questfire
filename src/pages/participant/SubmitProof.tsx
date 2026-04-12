@@ -35,24 +35,8 @@ export default function SubmitProof() {
     });
     await new Promise((r) => setTimeout(r, 400));
     setIsSubmitting(false);
-    setSubmitted(true);
+    navigate('/participant/dashboard');
   };
-
-  if (submitted) {
-    return (
-      <CampLayout>
-        <div className="max-w-lg mx-auto wood-card p-8 text-center space-y-4">
-          <CheckCircle className="w-16 h-16 text-sage mx-auto" />
-          <h2 className="font-heading text-2xl font-bold text-foreground">Submission Received!</h2>
-          <p className="text-muted-foreground font-body">Your proof is being validated. Check your submissions page for updates.</p>
-          <div className="flex gap-3 justify-center">
-            <button onClick={() => navigate('/participant/submissions')} className="btn-camp">My Submissions</button>
-            <button onClick={() => navigate('/participant')} className="btn-terracotta">More Quests</button>
-          </div>
-        </div>
-      </CampLayout>
-    );
-  }
 
   return (
     <CampLayout title={`Submit: ${quest.title}`}>

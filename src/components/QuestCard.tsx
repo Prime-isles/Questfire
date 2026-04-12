@@ -17,12 +17,12 @@ const typeLabels = {
 };
 
 const statusLabels: Record<Quest['status'], string> = {
-  draft: 'draft',
-  pending_approval: 'approval pending',
-  scheduled: 'scheduled',
-  active: 'active',
-  completed: 'completed',
-  terminated: 'terminated',
+  draft: 'Draft',
+  pending_approval: 'Pending',
+  scheduled: 'Scheduled',
+  active: 'Active',
+  completed: 'Completed',
+  terminated: 'Ended',
 };
 
 export default function QuestCard({
@@ -56,8 +56,12 @@ export default function QuestCard({
           quest.status === 'active'
             ? 'bg-sage-light text-sage'
             : quest.status === 'pending_approval'
-              ? 'bg-amber-100 text-amber-700'
-              : 'bg-muted text-muted-foreground'
+              ? 'bg-pink-light text-pink'
+              : quest.status === 'draft'
+                ? 'bg-muted text-muted-foreground'
+                : quest.status === 'terminated'
+                  ? 'bg-terracotta-light text-terracotta'
+                  : 'bg-muted text-muted-foreground'
         }`}>
           {statusLabels[quest.status]}
         </span>
