@@ -326,7 +326,7 @@ export function QuestArenaProvider({ children }: { children: ReactNode }) {
           item.id === submissionId
             ? {
                 ...item,
-                payoutStatus: 'paid',
+                payoutStatus: 'paid' as PayoutStatus,
                 arcPayoutTxHash: receipt.txHash,
                 payoutEta: undefined,
               }
