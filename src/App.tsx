@@ -48,6 +48,7 @@ const App = () => (
                     <Route path="/client" element={<ClientDashboard />} />
                     <Route path="/client/create" element={<CreateQuest />} />
                     <Route path="/client/fund" element={<FundBudget />} />
+                    <Route path="/client/quest-preview/:id" element={<ClientQuestPreview />} />
                     <Route path="/participant" element={<QuestFeed />} />
                     <Route path="/participant/dashboard" element={<ParticipantDashboard />} />
                     <Route path="/participant/quest/:id" element={<QuestDetail />} />
