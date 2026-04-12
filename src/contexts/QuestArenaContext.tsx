@@ -9,6 +9,7 @@ import {
   type Quest,
   type QuestArenaState,
   type QuestDraftInput,
+  type PayoutStatus,
   type Submission,
   type SubmissionInput,
 } from '@/lib/quest-arena';
