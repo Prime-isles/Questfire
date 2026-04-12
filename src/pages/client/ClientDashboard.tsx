@@ -76,7 +76,7 @@ export default function ClientDashboard() {
           <div key={q.id} className="space-y-3">
             <QuestCard
               quest={q}
-              linkBase="/participant/quest"
+              linkBase="/client/quest-preview"
               linkTo={q.status === 'draft' ? `/client/create?questId=${q.id}` : undefined}
             />
             {q.status === 'pending_approval' && (
