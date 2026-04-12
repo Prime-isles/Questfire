@@ -55,7 +55,7 @@ export default function RoleSelect() {
           Welcome to Questfire
         </h1>
         <p className="text-lg text-muted-foreground font-body mb-10">
-          Complete quests, earn rewards, and explore the great outdoors.
+          Fund campaigns, verify real outcomes, and pay contributors for completed work.
         </p>
 
         <div className="grid gap-4">

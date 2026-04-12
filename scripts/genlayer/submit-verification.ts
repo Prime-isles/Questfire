@@ -6,6 +6,7 @@ import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments.js
 import { scriptEnv } from '../lib/env.js';
 import { submitVerificationRequest } from '../lib/genlayer.js';
 import { upsertJob, type HybridVerificationJob } from '../lib/job-store.js';
+import { enrichSubmissionPayloadForVerification } from '../server/evidence-enrichment.js';
 
 interface VerificationManifest {
   campaignId: string;
@@ -37,6 +38,7 @@ async function main() {
   }
 
   const manifest = readManifest(manifestPath);
+  const verificationPayloadJson = await enrichSubmissionPayloadForVerification(manifest.submissionPayloadJson);
   const arcDeployment = readArcDeployment();
   const genlayerDeployment = readGenLayerDeployment();
 
@@ -53,7 +55,7 @@ async function main() {
     submissionId: manifest.submissionId,
     questId: manifest.questId,
     participantAddress: manifest.participantAddress,
-    submissionPayloadJson: manifest.submissionPayloadJson,
+    submissionPayloadJson: verificationPayloadJson,
   });
 
   const now = new Date().toISOString();
@@ -67,7 +69,7 @@ async function main() {
     rewardAmountUnits: manifest.rewardAmountUnits,
     rewardTokenAddress: manifest.rewardTokenAddress,
     rewardTokenSymbol: manifest.rewardTokenSymbol,
-    submissionPayloadJson: manifest.submissionPayloadJson,
+    submissionPayloadJson: verificationPayloadJson,
     genlayerTxHash: txHash,
     genlayerVerifierAddress: genlayerDeployment.verifierAddress,
     arcEscrowAddress: arcDeployment.escrowAddress,

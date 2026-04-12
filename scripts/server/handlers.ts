@@ -23,6 +23,7 @@ import {
   upsertPublishedQuest,
   updatePublishedQuest,
 } from './state.js';
+import { enrichSubmissionPayloadForVerification } from './evidence-enrichment.js';
 import type { HybridVerificationJob } from '../lib/job-store.js';
 
 const questActivationInFlight = new Set<string>();
@@ -539,6 +540,7 @@ async function handleSubmitVerification(request: IncomingMessage, response: Serv
   await ensureQuestRegistered({ quest: buildQuestVerificationSpec(quest) });
 
   const { submitVerificationRequest } = await loadGenLayerRuntime();
+  const verificationPayloadJson = await enrichSubmissionPayloadForVerification(submissionIntent.submissionPayloadJson);
 
   const existing = await findJobBySubmissionId(submissionIntent.submissionId);
   if (existing) {
@@ -557,7 +559,7 @@ async function handleSubmitVerification(request: IncomingMessage, response: Serv
     submissionId: submissionIntent.submissionId,
     questId: submissionIntent.questId,
     participantAddress: submissionIntent.participantAddress,
-    submissionPayloadJson: submissionIntent.submissionPayloadJson,
+    submissionPayloadJson: verificationPayloadJson,
   });
 
   const now = new Date().toISOString();
@@ -571,7 +573,7 @@ async function handleSubmitVerification(request: IncomingMessage, response: Serv
     rewardAmountUnits: quest.rewardPerSubmissionUnits,
     rewardTokenAddress: quest.rewardTokenAddress,
     rewardTokenSymbol: quest.rewardTokenSymbol,
-    submissionPayloadJson: submissionIntent.submissionPayloadJson,
+    submissionPayloadJson: verificationPayloadJson,
     genlayerTxHash: txHash,
     genlayerVerifierAddress: genlayerDeployment.verifierAddress,
     arcEscrowAddress: arcDeployment.escrowAddress,
