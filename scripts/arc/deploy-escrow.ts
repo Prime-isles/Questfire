@@ -1,6 +1,6 @@
-import { scriptEnv } from '../lib/env';
-import { writeArcDeployment } from '../lib/deployments';
-import { deployEscrowContract } from '../lib/arc';
+import { scriptEnv } from '../lib/env.js';
+import { writeArcDeployment } from '../lib/deployments.js';
+import { deployEscrowContract } from '../lib/arc.js';
 
 async function main() {
   const deployment = await deployEscrowContract();

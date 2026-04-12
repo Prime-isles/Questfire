@@ -1,7 +1,7 @@
-import { appEnv } from '@/lib/env';
-import { hydrateQuests, type Quest, type ReviewActorType, type Submission } from '@/lib/quest-arena';
-import type { ClaimAuthorizationReceipt, HybridSubmissionSnapshot } from '@/lib/protocol/types';
-import type { SignedSubmissionIntent } from '@/lib/protocol/submission-intent';
+import { appEnv } from '../env.js';
+import { hydrateQuests, type Quest, type ReviewActorType, type Submission } from '../quest-arena.js';
+import type { ClaimAuthorizationReceipt, HybridSubmissionSnapshot } from './types.js';
+import type { SignedSubmissionIntent } from './submission-intent.js';
 
 export interface QuestVerificationSpec {
   questId: string;

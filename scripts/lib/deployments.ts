@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { deploymentPaths } from './env';
+import { deploymentPaths } from './env.js';
 
 export interface ArcDeploymentRecord {
   chainId: number;

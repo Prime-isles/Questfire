@@ -1,7 +1,7 @@
 import { neon } from '@neondatabase/serverless';
-import type { Quest } from '../../src/lib/quest-arena';
-import { findJobBySubmissionId as findFileJobBySubmissionId, readJobs as readFileJobs, upsertJob as upsertFileJob, writeJobs as writeFileJobs, type HybridVerificationJob } from '../lib/job-store';
-import { readPublishedQuests as readFilePublishedQuests, updatePublishedQuest as updateFilePublishedQuest, upsertPublishedQuest as upsertFilePublishedQuest } from '../lib/quest-store';
+import type { Quest } from '../../src/lib/quest-arena.js';
+import { findJobBySubmissionId as findFileJobBySubmissionId, readJobs as readFileJobs, upsertJob as upsertFileJob, writeJobs as writeFileJobs, type HybridVerificationJob } from '../lib/job-store.js';
+import { readPublishedQuests as readFilePublishedQuests, updatePublishedQuest as updateFilePublishedQuest, upsertPublishedQuest as upsertFilePublishedQuest } from '../lib/quest-store.js';
 
 const databaseUrl = process.env.DATABASE_URL ?? process.env.QUESTFIRE_DATABASE_URL ?? '';
 const sql = databaseUrl ? neon(databaseUrl) : null;

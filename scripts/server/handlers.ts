@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { recoverTypedDataAddress, type Address } from 'viem';
-import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments';
-import { resolveRequiredPayoutSignerEnv, scriptEnv } from '../lib/env';
+import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments.js';
+import { resolveRequiredPayoutSignerEnv, scriptEnv } from '../lib/env.js';
 import {
   buildQuestVerificationSpec,
   type CancelQuestPayload,
@@ -11,9 +11,9 @@ import {
   type PublishQuestPayload,
   type RegisterQuestPayload,
   type SubmitVerificationPayload,
-} from '../../src/lib/protocol/orchestrator';
-import { buildSubmissionIntentTypedData } from '../../src/lib/protocol/submission-intent';
-import { normalizeTaskType, parseSubmissionEvidencePayload, type Quest } from '../../src/lib/quest-arena';
+} from '../../src/lib/protocol/orchestrator.js';
+import { buildSubmissionIntentTypedData } from '../../src/lib/protocol/submission-intent.js';
+import { normalizeTaskType, parseSubmissionEvidencePayload, type Quest } from '../../src/lib/quest-arena.js';
 import {
   findJobBySubmissionId,
   listRequestDrivenJobs,
@@ -22,8 +22,8 @@ import {
   upsertJob,
   upsertPublishedQuest,
   updatePublishedQuest,
-} from './state';
-import type { HybridVerificationJob } from '../lib/job-store';
+} from './state.js';
+import type { HybridVerificationJob } from '../lib/job-store.js';
 
 const questActivationInFlight = new Set<string>();
 const QUEST_APPROVAL_GRACE_PERIOD_MS = 15_000;
@@ -34,7 +34,7 @@ async function loadGenLayerRuntime() {
     genlayerLib,
     genlayerTypes,
   ] = await Promise.all([
-    import('../lib/genlayer'),
+    import('../lib/genlayer.js'),
     import('genlayer-js/types'),
   ]);
 
@@ -45,7 +45,7 @@ async function loadGenLayerRuntime() {
 }
 
 async function loadArcRuntime() {
-  return import('../lib/arc');
+  return import('../lib/arc.js');
 }
 
 function respondJson(response: ServerResponse, statusCode: number, payload: unknown) {

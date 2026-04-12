@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { deploymentPaths } from './env';
-import { readArcDeployment, readGenLayerDeployment } from './deployments';
+import { deploymentPaths } from './env.js';
+import { readArcDeployment, readGenLayerDeployment } from './deployments.js';
 
 export type HybridVerificationJobStatus =
   | 'submitted'

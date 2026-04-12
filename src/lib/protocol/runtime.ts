@@ -1,4 +1,4 @@
-import { appEnv, isHybridRuntimeConfigured, type QuestArenaRuntimeMode } from '@/lib/env';
+import { appEnv, isHybridRuntimeConfigured, type QuestArenaRuntimeMode } from '../env.js';
 import {
   applySubmissionDecision,
   createQuestFromDraft,
@@ -10,21 +10,21 @@ import {
   type QuestDraftInput,
   type Submission,
   updateQuestDraftFromInput,
-} from '@/lib/quest-arena';
+} from '../quest-arena.js';
 import {
   createHybridArcSettlementAdapter,
   createLocalArcSettlementAdapter,
-} from '@/lib/protocol/arc-settlement';
+} from './arc-settlement.js';
 import {
   createHybridGenLayerVerificationAdapter,
   createLocalGenLayerVerificationAdapter,
-} from '@/lib/protocol/genlayer-verification';
+} from './genlayer-verification.js';
 import type {
   CampaignFundingQuote,
   QuestArenaRuntimeAdapter,
   VerificationRequest,
-} from '@/lib/protocol/types';
-import { submitManualDecisionToOrchestrator } from '@/lib/protocol/orchestrator';
+} from './types.js';
+import { submitManualDecisionToOrchestrator } from './orchestrator.js';
 
 function buildSubmissionFromDecision(
   request: VerificationRequest,

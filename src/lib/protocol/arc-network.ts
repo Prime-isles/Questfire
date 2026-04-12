@@ -1,5 +1,5 @@
 import type { Chain } from 'viem';
-import { appEnv } from '@/lib/env';
+import { appEnv } from '../env.js';
 
 export const ARC_TESTNET_MIN_MAX_FEE_PER_GAS = 160_000_000_000n;
 export const ARC_TESTNET_PRIORITY_FEE_PER_GAS = 1_000_000_000n;

@@ -1,5 +1,5 @@
 import type { Address, Hex, TypedDataDomain } from 'viem';
-import { toCampaignId, toSubmissionId } from '@/lib/protocol/arc-escrow';
+import { toCampaignId, toSubmissionId } from './arc-escrow.js';
 
 export interface RewardClaimAuthorizationInput {
   campaignId: string;

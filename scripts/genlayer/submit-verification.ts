@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Address } from 'viem';
-import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments';
-import { scriptEnv } from '../lib/env';
-import { submitVerificationRequest } from '../lib/genlayer';
-import { upsertJob, type HybridVerificationJob } from '../lib/job-store';
+import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments.js';
+import { scriptEnv } from '../lib/env.js';
+import { submitVerificationRequest } from '../lib/genlayer.js';
+import { upsertJob, type HybridVerificationJob } from '../lib/job-store.js';
 
 interface VerificationManifest {
   campaignId: string;

@@ -1,1 +1,1 @@
-export { default } from './_shared';
+export { default } from './_shared.js';

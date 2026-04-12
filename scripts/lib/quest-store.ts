@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Quest } from '../../src/lib/quest-arena';
-import { deploymentPaths } from './env';
+import type { Quest } from '../../src/lib/quest-arena.js';
+import { deploymentPaths } from './env.js';
 
 function ensureStore() {
   fs.mkdirSync(path.dirname(deploymentPaths.quests), { recursive: true });

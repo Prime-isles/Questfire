@@ -1,16 +1,16 @@
-import { appEnv } from '@/lib/env';
+import { appEnv } from '../env.js';
 import {
   calculateFundingTotal,
   hydrateQuests,
   type Quest,
   type Submission,
-} from '@/lib/quest-arena';
+} from '../quest-arena.js';
 import type {
   ArcFundingReceipt,
   ArcPayoutReceipt,
   ArcSettlementAdapter,
   CampaignFundingQuote,
-} from '@/lib/protocol/types';
+} from './types.js';
 import {
   createPublicClient,
   createWalletClient,
@@ -18,8 +18,8 @@ import {
   http,
   type Address,
 } from 'viem';
-import { arcTestnet, resolveArcFeeParams } from '@/lib/protocol/arc-network';
-import { questRewardsEscrowAbi, toCampaignId, toSubmissionId } from '@/lib/protocol/arc-escrow';
+import { arcTestnet, resolveArcFeeParams } from './arc-network.js';
+import { questRewardsEscrowAbi, toCampaignId, toSubmissionId } from './arc-escrow.js';
 import {
   authorizeRewardClaim,
   cancelQuestInOrchestrator,
@@ -27,7 +27,7 @@ import {
   fetchPublishedQuests,
   mergePublishedQuests,
   publishQuestToOrchestrator,
-} from '@/lib/protocol/orchestrator';
+} from './orchestrator.js';
 
 const erc20Abi = [
   {

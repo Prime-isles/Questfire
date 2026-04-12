@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import { scriptEnv } from '../lib/env';
-import { handleHttpRequest } from './handlers';
+import { scriptEnv } from '../lib/env.js';
+import { handleHttpRequest } from './handlers.js';
 
 const server = createServer((request, response) => {
   void handleHttpRequest(request, response);

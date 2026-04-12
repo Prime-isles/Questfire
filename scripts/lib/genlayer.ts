@@ -4,8 +4,8 @@ import { createAccount, createClient } from 'genlayer-js';
 import { localnet, studionet, testnetAsimov, testnetBradbury } from 'genlayer-js/chains';
 import { ExecutionResult, TransactionStatus, type DecodedDeployData, type GenLayerChain, type TransactionHash } from 'genlayer-js/types';
 import type { Address } from 'viem';
-import { scriptEnv } from './env';
-import type { QuestVerificationSpec } from '../../src/lib/protocol/orchestrator';
+import { scriptEnv } from './env.js';
+import type { QuestVerificationSpec } from '../../src/lib/protocol/orchestrator.js';
 
 const genlayerChains = {
   localnet,

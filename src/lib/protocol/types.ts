@@ -5,8 +5,8 @@ import type {
   StableTokenSymbol,
   Submission,
   SubmissionInput,
-} from '@/lib/quest-arena';
-import type { QuestArenaRuntimeMode } from '@/lib/env';
+} from '../quest-arena.js';
+import type { QuestArenaRuntimeMode } from '../env.js';
 
 export interface CampaignFundingQuote {
   budgetAmount: number;

@@ -1,5 +1,5 @@
-import { appEnv } from '@/lib/env';
-import type { StableTokenSymbol } from '@/lib/quest-arena';
+import { appEnv } from '../env.js';
+import type { StableTokenSymbol } from '../quest-arena.js';
 
 export interface StableTokenOption {
   symbol: StableTokenSymbol;

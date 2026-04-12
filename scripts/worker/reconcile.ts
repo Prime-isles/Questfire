@@ -1,8 +1,8 @@
 import { ExecutionResult, TransactionStatus } from 'genlayer-js/types';
-import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments';
-import { resolveRequiredWorkerEnv, scriptEnv } from '../lib/env';
-import { readSubmissionResult, waitForGenLayerAccepted } from '../lib/genlayer';
-import { readJobs, writeJobs, type HybridVerificationJob } from '../lib/job-store';
+import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments.js';
+import { resolveRequiredWorkerEnv, scriptEnv } from '../lib/env.js';
+import { readSubmissionResult, waitForGenLayerAccepted } from '../lib/genlayer.js';
+import { readJobs, writeJobs, type HybridVerificationJob } from '../lib/job-store.js';
 
 async function processJob(job: HybridVerificationJob): Promise<HybridVerificationJob> {
   const env = resolveRequiredWorkerEnv();

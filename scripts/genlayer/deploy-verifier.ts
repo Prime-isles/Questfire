@@ -1,6 +1,6 @@
-import { scriptEnv } from '../lib/env';
-import { writeGenLayerDeployment } from '../lib/deployments';
-import { deployGenLayerContract } from '../lib/genlayer';
+import { scriptEnv } from '../lib/env.js';
+import { writeGenLayerDeployment } from '../lib/deployments.js';
+import { deployGenLayerContract } from '../lib/genlayer.js';
 
 async function main() {
   if (!scriptEnv.genlayer.privateKey) {

@@ -10,9 +10,9 @@ import {
   type Hex,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { arcTestnet, resolveArcFeeParams } from '../../src/lib/protocol/arc-network';
-import { buildRewardClaimTypedData } from '../../src/lib/protocol/claim-approval';
-import { resolveRequiredArcDeploymentEnv } from './env';
+import { arcTestnet, resolveArcFeeParams } from '../../src/lib/protocol/arc-network.js';
+import { buildRewardClaimTypedData } from '../../src/lib/protocol/claim-approval.js';
+import { resolveRequiredArcDeploymentEnv } from './env.js';
 
 export function createArcClients(privateKey: `0x${string}`) {
   const account = privateKeyToAccount(privateKey);

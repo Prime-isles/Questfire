@@ -4,15 +4,15 @@ import {
   serializeSubmissionEvidence,
   validateSubmission,
   type Submission,
-} from '@/lib/quest-arena';
-import { appEnv } from '@/lib/env';
+} from '../quest-arena.js';
+import { appEnv } from '../env.js';
 import type {
   GenLayerVerificationAdapter,
   VerificationDecision,
   VerificationRequest,
-} from '@/lib/protocol/types';
-import { applyHybridSnapshot, submitVerificationToOrchestrator, syncSubmissionSnapshots } from '@/lib/protocol/orchestrator';
-import { buildSubmissionIntentTypedData } from '@/lib/protocol/submission-intent';
+} from './types.js';
+import { applyHybridSnapshot, submitVerificationToOrchestrator, syncSubmissionSnapshots } from './orchestrator.js';
+import { buildSubmissionIntentTypedData } from './submission-intent.js';
 import { createWalletClient, custom } from 'viem';
 
 interface BrowserEthereumProvider {
