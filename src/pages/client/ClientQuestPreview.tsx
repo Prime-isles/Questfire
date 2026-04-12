@@ -1,9 +1,9 @@
 import { useParams } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
-import { Camera, Video, Monitor, FileText, Users, Clock, Coins, Calendar, Eye } from 'lucide-react';
+import { ImageIcon, Video, Link2, FileText, Users, Clock, Coins, Calendar, Eye } from 'lucide-react';
 
-const typeIcons = { photo: Camera, video: Video, screenshot: Monitor, text: FileText };
+const typeIcons = { image: ImageIcon, video: Video, url: Link2, text: FileText };
 
 export default function ClientQuestPreview() {
   const { id } = useParams();
@@ -38,7 +38,7 @@ export default function ClientQuestPreview() {
               <Icon className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-xs font-body text-muted-foreground uppercase tracking-wide">{quest.taskType} Quest</span>
+              <span className="text-xs font-body text-muted-foreground uppercase tracking-wide">{quest.taskType} quest</span>
               <h1 className="text-2xl md:text-3xl font-heading font-bold text-foreground">{quest.title}</h1>
             </div>
           </div>

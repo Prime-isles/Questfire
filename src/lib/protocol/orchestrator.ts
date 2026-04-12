@@ -7,7 +7,7 @@ export interface QuestVerificationSpec {
   questId: string;
   title: string;
   objective: string;
-  proofType: Quest['taskType'];
+  evidenceType: Quest['taskType'];
   acceptanceCriteria: string[];
   brandContext: string;
   rewardTokenSymbol: Quest['rewardTokenSymbol'];
@@ -74,7 +74,7 @@ async function readJson<T>(input: RequestInfo | URL, init?: RequestInit) {
 export function buildQuestVerificationSpec(quest: Quest): QuestVerificationSpec {
   const acceptanceCriteria = [
     `The submission should directly satisfy this quest objective: ${quest.description}`,
-    `The proof should be appropriate for a ${quest.taskType} quest and clearly attributable to the participant.`,
+    `The submitted evidence should match the required ${quest.taskType} format and be clearly attributable to the participant.`,
     `The quest runs from ${quest.startDate} until ${quest.endDate}. Evidence outside that window should be rejected.`,
     `The payout token for valid submissions is ${quest.rewardTokenSymbol}.`,
     'If the evidence is ambiguous, low quality, inconsistent, or insufficient to verify confidently, reject the submission.',
@@ -94,7 +94,7 @@ export function buildQuestVerificationSpec(quest: Quest): QuestVerificationSpec 
     questId: quest.id,
     title: quest.title,
     objective: quest.description,
-    proofType: quest.taskType,
+    evidenceType: quest.taskType,
     acceptanceCriteria,
     brandContext: 'Questfire uses GenLayer for verification consensus and Arc for funding and settlement.',
     rewardTokenSymbol: quest.rewardTokenSymbol,

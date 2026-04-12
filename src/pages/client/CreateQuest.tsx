@@ -7,9 +7,9 @@ import { DEFAULT_CLIENT_ADDRESS, resolveActorAddress, type StableTokenSymbol, ty
 import { getSupportedStableTokens } from '@/lib/protocol/stable-tokens';
 
 const taskTypes: { value: TaskType; label: string }[] = [
-  { value: 'photo', label: 'Photo' },
+  { value: 'image', label: 'Image' },
   { value: 'video', label: 'Video' },
-  { value: 'screenshot', label: 'Screenshot' },
+  { value: 'url', label: 'URL' },
   { value: 'text', label: 'Text' },
 ];
 
@@ -30,7 +30,7 @@ export default function CreateQuest() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [taskType, setTaskType] = useState<TaskType>('photo');
+  const [taskType, setTaskType] = useState<TaskType>('image');
   const [rewardTokenSymbol, setRewardTokenSymbol] = useState<StableTokenSymbol>(supportedTokens[0]?.symbol ?? 'USDC');
   const [rewardPerSubmission, setRewardPerSubmission] = useState('25');
   const [maxParticipants, setMaxParticipants] = useState('100');

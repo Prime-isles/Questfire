@@ -1,6 +1,7 @@
 import {
   createSubmissionId,
   createSubmissionRecord,
+  serializeSubmissionEvidence,
   validateSubmission,
   type Submission,
 } from '@/lib/quest-arena';
@@ -59,8 +60,7 @@ async function signSubmissionIntent(intent: {
   questId: string;
   participantAddress: `0x${string}`;
   recipientAddress: `0x${string}`;
-  proofUri: string;
-  proofText: string;
+  submissionPayloadJson: string;
   submittedAt: string;
 }) {
   const provider = getEthereumProvider();
@@ -131,8 +131,7 @@ export function createHybridGenLayerVerificationAdapter(): GenLayerVerificationA
         questId: request.quest.id,
         participantAddress,
         recipientAddress: participantAddress,
-        proofUri: request.submissionInput.proofUrl,
-        proofText: request.submissionInput.proofText?.trim() || '',
+        submissionPayloadJson: serializeSubmissionEvidence(request.submissionInput.evidence),
         submittedAt,
       };
       const signature = await signSubmissionIntent(submissionIntent);
@@ -146,7 +145,7 @@ export function createHybridGenLayerVerificationAdapter(): GenLayerVerificationA
       return {
         submissionId,
         status: 'pending',
-        validationStage: request.quest.taskType === 'text' ? 'ai' : initialAssessment.validationStage,
+        validationStage: initialAssessment.validationStage,
         payoutStatus: 'pending',
         verificationSource: 'genlayer',
         reference: orchestratorResult.jobId,

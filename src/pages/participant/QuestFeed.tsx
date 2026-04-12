@@ -7,10 +7,10 @@ import { Search } from 'lucide-react';
 
 const filters: { value: TaskType | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'photo', label: '📷 Photo' },
-  { value: 'video', label: '🎥 Video' },
-  { value: 'screenshot', label: '🖥️ Screenshot' },
-  { value: 'text', label: '✍️ Text' },
+  { value: 'image', label: 'Image' },
+  { value: 'video', label: 'Video' },
+  { value: 'url', label: 'URL' },
+  { value: 'text', label: 'Text' },
 ];
 
 export default function QuestFeed() {
@@ -26,7 +26,6 @@ export default function QuestFeed() {
   return (
     <CampLayout title="Discover Quests">
       <div className="space-y-6">
-        {/* Search + Filters */}
         <div className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -53,7 +52,6 @@ export default function QuestFeed() {
           </div>
         </div>
 
-        {/* Quest Grid */}
         <div className="grid md:grid-cols-2 gap-4">
           {quests.map((q) => (
             <QuestCard key={q.id} quest={q} linkBase="/participant/quest" />

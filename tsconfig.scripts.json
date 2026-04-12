@@ -17,6 +17,7 @@
     }
   },
   "include": [
+    "api/**/*.ts",
     "scripts/**/*.ts",
     "src/lib/env.ts",
     "src/lib/quest-arena.ts",

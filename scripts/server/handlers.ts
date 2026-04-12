@@ -1,0 +1,790 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { recoverTypedDataAddress, type Address } from 'viem';
+import { ExecutionResult, TransactionStatus } from 'genlayer-js/types';
+import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments';
+import { resolveRequiredPayoutSignerEnv, scriptEnv } from '../lib/env';
+import {
+  getGenLayerTransaction,
+  readRegisteredQuest,
+  readSubmissionResult,
+  registerQuestSpec,
+  submitVerificationRequest,
+} from '../lib/genlayer';
+import { signRewardClaimApproval } from '../lib/arc';
+import {
+  buildQuestVerificationSpec,
+  type CancelQuestPayload,
+  type ClaimAuthorizationPayload,
+  type ManualDecisionPayload,
+  type PublishQuestPayload,
+  type RegisterQuestPayload,
+  type SubmitVerificationPayload,
+} from '../../src/lib/protocol/orchestrator';
+import { buildSubmissionIntentTypedData } from '../../src/lib/protocol/submission-intent';
+import { normalizeTaskType, parseSubmissionEvidencePayload, type Quest } from '../../src/lib/quest-arena';
+import {
+  findJobBySubmissionId,
+  listRequestDrivenJobs,
+  readPublishedQuests,
+  readQuestJobs,
+  upsertJob,
+  upsertPublishedQuest,
+  updatePublishedQuest,
+} from './state';
+import type { HybridVerificationJob } from '../lib/job-store';
+
+const questActivationInFlight = new Set<string>();
+const QUEST_APPROVAL_GRACE_PERIOD_MS = 15_000;
+const REQUEST_DRIVEN_RECONCILE_LIMIT = 20;
+
+function respondJson(response: ServerResponse, statusCode: number, payload: unknown) {
+  response.writeHead(statusCode, {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET,POST,OPTIONS',
+    'access-control-allow-headers': 'content-type',
+    'content-type': 'application/json',
+  });
+  response.end(JSON.stringify(payload, null, 2));
+}
+
+function respondError(response: ServerResponse, statusCode: number, message: string) {
+  respondJson(response, statusCode, { error: message });
+}
+
+async function readBody<T>(request: IncomingMessage) {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+
+  if (chunks.length === 0) {
+    return {} as T;
+  }
+
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as T;
+}
+
+function getSubmissionWordCount(text: string) {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function isHttpUrl(value?: string) {
+  if (!value) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function getNormalizedPath(request: IncomingMessage) {
+  const url = new URL(request.url ?? '/', 'http://localhost');
+  const pathname = url.pathname.startsWith('/api/')
+    ? url.pathname.slice(4)
+    : url.pathname === '/api'
+      ? '/'
+      : url.pathname;
+
+  return {
+    pathname,
+    searchParams: url.searchParams,
+  };
+}
+
+async function findPublishedQuest(questId: string) {
+  return (await readPublishedQuests()).find((quest) => quest.id === questId) ?? null;
+}
+
+function isQuestReadyForActivation(quest: Quest) {
+  if (quest.status !== 'pending_approval') {
+    return false;
+  }
+
+  if (!quest.fundedAt) {
+    return true;
+  }
+
+  return Date.now() - new Date(quest.fundedAt).getTime() >= QUEST_APPROVAL_GRACE_PERIOD_MS;
+}
+
+function resolveQuestLiveStatus(quest: Quest): Quest['status'] {
+  if (quest.status === 'terminated' || quest.status === 'draft' || quest.status === 'pending_approval') {
+    return quest.status;
+  }
+
+  const now = Date.now();
+  const startAt = new Date(quest.startDate).getTime();
+  const endAt = new Date(quest.endDate).getTime();
+
+  if (endAt <= now) {
+    return 'completed';
+  }
+
+  if (startAt > now) {
+    return 'scheduled';
+  }
+
+  return 'active';
+}
+
+async function activatePublishedQuest(questId: string) {
+  if (questActivationInFlight.has(questId)) {
+    return;
+  }
+
+  questActivationInFlight.add(questId);
+
+  try {
+    const quest = await findPublishedQuest(questId);
+    if (!quest || quest.status !== 'pending_approval') {
+      return;
+    }
+
+    await updatePublishedQuest(questId, (existing) => {
+      if (existing.status !== 'pending_approval') {
+        return existing;
+      }
+
+      return {
+        ...existing,
+        status: resolveQuestLiveStatus({
+          ...existing,
+          status: 'scheduled',
+        }),
+      };
+    });
+  } catch {
+    // Keep pending until a later request retries registration.
+  } finally {
+    questActivationInFlight.delete(questId);
+  }
+}
+
+async function validateSubmissionForSponsoredGenLayer(quest: Quest, payload: SubmitVerificationPayload) {
+  const { submission } = payload.submission;
+  const evidence = parseSubmissionEvidencePayload(submission.submissionPayloadJson);
+  const questJobs = await readQuestJobs(quest.id);
+  const participantQuestJobs = questJobs.filter((job) => job.participantAddress.toLowerCase() === submission.participantAddress.toLowerCase());
+  const now = new Date();
+  const startAt = new Date(quest.startDate);
+  const endAt = new Date(quest.endDate);
+
+  if (!quest.fundedAt) {
+    throw new Error('Quest has not been funded on Arc yet.');
+  }
+  if (quest.status === 'terminated') {
+    throw new Error('Quest has been terminated.');
+  }
+  if (now < startAt) {
+    throw new Error(`Quest has not started yet. It opens at ${startAt.toISOString()}.`);
+  }
+  if (now >= endAt) {
+    throw new Error(`Quest deadline passed at ${endAt.toISOString()}.`);
+  }
+  if (submission.recipientAddress.toLowerCase() !== submission.participantAddress.toLowerCase()) {
+    throw new Error('Recipient address must match the participant address.');
+  }
+  if (evidence.type !== normalizeTaskType(quest.taskType)) {
+    throw new Error('Submission evidence type does not match the quest type.');
+  }
+
+  const hasBlockingAttempt = participantQuestJobs.some((job) => (
+    job.status === 'submitted'
+      || job.status === 'manual-review'
+      || job.status === 'finalized-approved'
+      || job.status === 'paid'
+  ));
+  if (hasBlockingAttempt) {
+    throw new Error('Participant already has an active or approved submission for this quest.');
+  }
+
+  const rejectedAttempts = participantQuestJobs.filter((job) => (
+    job.status === 'finalized-rejected' || job.status === 'failed'
+  )).length;
+  if (rejectedAttempts >= quest.maxAttemptsPerParticipant) {
+    throw new Error(`Maximum retry count reached for this quest. Allowed attempts: ${quest.maxAttemptsPerParticipant}.`);
+  }
+
+  const activeParticipantCount = new Set(
+    questJobs
+      .filter((job) => ['submitted', 'manual-review', 'finalized-approved', 'paid'].includes(job.status))
+      .map((job) => job.participantAddress.toLowerCase()),
+  ).size;
+  if (activeParticipantCount >= quest.maxParticipants) {
+    throw new Error('Quest capacity has been reached.');
+  }
+
+  const approvedRewardUnits = questJobs
+    .filter((job) => job.status === 'finalized-approved' || job.status === 'paid')
+    .reduce((sum, job) => sum + BigInt(job.rewardAmountUnits), 0n);
+  if (approvedRewardUnits + BigInt(quest.rewardPerSubmissionUnits) > BigInt(quest.totalBudgetUnits)) {
+    throw new Error('Quest budget is exhausted.');
+  }
+
+  if (quest.taskType === 'text') {
+    if (!evidence.text) {
+      throw new Error('Text is required.');
+    }
+
+    const wordCount = getSubmissionWordCount(evidence.text);
+    if (wordCount < (quest.textMinimumWords ?? 0)) {
+      throw new Error(`Submission is too short. Minimum word count is ${quest.textMinimumWords ?? 0}.`);
+    }
+    if (quest.textMaximumWords && wordCount > quest.textMaximumWords) {
+      throw new Error(`Submission is too long. Maximum word count is ${quest.textMaximumWords}.`);
+    }
+  }
+
+  if (quest.taskType !== 'text' && !evidence.url) {
+    throw new Error('A public URL is required.');
+  }
+  if (quest.taskType !== 'text' && !isHttpUrl(evidence.url)) {
+    throw new Error('Evidence URL must start with http:// or https://.');
+  }
+}
+
+async function verifyParticipantSubmissionSignature(payload: SubmitVerificationPayload) {
+  const recoveredAddress = await recoverTypedDataAddress({
+    ...buildSubmissionIntentTypedData(scriptEnv.arc.chainId, payload.submission.submission),
+    signature: payload.submission.signature,
+  });
+
+  if (recoveredAddress.toLowerCase() !== payload.submission.submission.participantAddress.toLowerCase()) {
+    throw new Error('Submission signature does not match the participant address.');
+  }
+}
+
+async function ensureQuestRegistered(payload: RegisterQuestPayload) {
+  const deployment = readGenLayerDeployment();
+  if (!deployment) {
+    throw new Error('GenLayer verifier deployment not found. Run pnpm genlayer:deploy:verifier first.');
+  }
+  if (!scriptEnv.genlayer.privateKey) {
+    throw new Error('GENLAYER_PRIVATE_KEY is required to register quests.');
+  }
+
+  const existing = await readRegisteredQuest({
+    verifierAddress: deployment.verifierAddress,
+    questId: payload.quest.questId,
+    privateKey: scriptEnv.genlayer.privateKey,
+  }).catch(() => '');
+
+  const expected = JSON.stringify({
+    title: payload.quest.title,
+    objective: payload.quest.objective,
+    acceptance_criteria: payload.quest.acceptanceCriteria,
+    evidence_type: payload.quest.evidenceType,
+    brand_context: payload.quest.brandContext,
+    reward_token_symbol: payload.quest.rewardTokenSymbol,
+    start_at: payload.quest.startAt,
+    end_at: payload.quest.endAt,
+    max_attempts_per_participant: payload.quest.maxAttemptsPerParticipant,
+    text_minimum_words: payload.quest.textMinimumWords,
+    text_maximum_words: payload.quest.textMaximumWords,
+  });
+
+  if (existing === expected) {
+    return {
+      verifierAddress: deployment.verifierAddress,
+      txHash: null,
+    };
+  }
+
+  const txHash = await registerQuestSpec({
+    privateKey: scriptEnv.genlayer.privateKey,
+    verifierAddress: deployment.verifierAddress,
+    quest: payload.quest,
+  });
+
+  return {
+    verifierAddress: deployment.verifierAddress,
+    txHash,
+  };
+}
+
+function canAttemptDecisionRefresh(job: HybridVerificationJob) {
+  if (job.status === 'submitted') {
+    return true;
+  }
+
+  return job.status === 'failed' && !job.decisionStatus;
+}
+
+async function refreshJob(job: HybridVerificationJob): Promise<HybridVerificationJob> {
+  if (!scriptEnv.genlayer.privateKey || !canAttemptDecisionRefresh(job)) {
+    return job;
+  }
+
+  const tx = await getGenLayerTransaction({
+    privateKey: scriptEnv.genlayer.privateKey,
+    txHash: job.genlayerTxHash,
+  }).catch(() => null);
+
+  if (!tx) {
+    return {
+      ...job,
+      attempts: job.attempts + 1,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  const statusName = String(tx.statusName ?? tx.status ?? '');
+  const now = new Date().toISOString();
+
+  if (
+    statusName === TransactionStatus.VALIDATORS_TIMEOUT
+    || statusName === TransactionStatus.LEADER_TIMEOUT
+    || statusName === TransactionStatus.UNDETERMINED
+    || statusName === TransactionStatus.CANCELED
+    || statusName === 'VALIDATORS_TIMEOUT'
+    || statusName === 'LEADER_TIMEOUT'
+    || statusName === 'UNDETERMINED'
+    || statusName === 'CANCELED'
+  ) {
+    return {
+      ...job,
+      status: 'manual-review',
+      attempts: job.attempts + 1,
+      updatedAt: now,
+      notes: `GenLayer transaction entered degraded status ${statusName}.`,
+    };
+  }
+
+  if (
+    statusName !== TransactionStatus.ACCEPTED
+    && statusName !== TransactionStatus.FINALIZED
+    && statusName !== 'ACCEPTED'
+    && statusName !== 'FINALIZED'
+  ) {
+    return {
+      ...job,
+      attempts: job.attempts + 1,
+      updatedAt: now,
+    };
+  }
+
+  const result = await readSubmissionResult({
+    verifierAddress: job.genlayerVerifierAddress,
+    submissionId: job.submissionId,
+    privateKey: scriptEnv.genlayer.privateKey,
+  }).catch(() => null);
+
+  if (result?.decision?.status === 'approved' || result?.decision?.status === 'rejected') {
+    return {
+      ...job,
+      status: result.decision.status === 'approved' ? 'finalized-approved' : 'finalized-rejected',
+      attempts: job.attempts + 1,
+      updatedAt: now,
+      finalizedAt: now,
+      decisionStatus: result.decision.status,
+      decisionConfidence: result.decision.confidence,
+      decisionReason: result.decision.reason,
+      decisionSummary: result.decision.summary,
+      decisionSource: 'genlayer',
+      notes: result.decision.reason,
+    };
+  }
+
+  const txLike = tx as typeof tx & {
+    execution_result?: string;
+    executionResult?: string;
+  };
+  const executionResultName = tx.txExecutionResultName ?? txLike.execution_result ?? txLike.executionResult;
+  if (
+    executionResultName
+    && executionResultName !== ExecutionResult.FINISHED_WITH_RETURN
+    && executionResultName !== 'FINISHED_WITH_RETURN'
+    && executionResultName !== 'SUCCESS'
+  ) {
+    return {
+      ...job,
+      status: 'failed',
+      attempts: job.attempts + 1,
+      updatedAt: now,
+      finalizedAt: now,
+      notes: `GenLayer execution finished with ${String(executionResultName)}.`,
+    };
+  }
+
+  return {
+    ...job,
+    attempts: job.attempts + 1,
+    updatedAt: now,
+  };
+}
+
+async function refreshJobBySubmissionId(submissionId: string) {
+  const job = await findJobBySubmissionId(submissionId);
+  if (!job) {
+    return null;
+  }
+
+  const refreshed = await refreshJob(job);
+  if (JSON.stringify(refreshed) !== JSON.stringify(job)) {
+    await upsertJob(refreshed);
+  }
+  return refreshed;
+}
+
+async function reconcilePendingJobs(limit = REQUEST_DRIVEN_RECONCILE_LIMIT) {
+  const jobs = await listRequestDrivenJobs(limit);
+  for (const job of jobs) {
+    const refreshed = await refreshJob(job);
+    if (JSON.stringify(refreshed) !== JSON.stringify(job)) {
+      await upsertJob(refreshed);
+    }
+  }
+}
+
+async function handleRegisterQuest(request: IncomingMessage, response: ServerResponse) {
+  const payload = await readBody<RegisterQuestPayload>(request);
+  const result = await ensureQuestRegistered(payload);
+
+  respondJson(response, 200, {
+    questId: payload.quest.questId,
+    verifierAddress: result.verifierAddress,
+    txHash: result.txHash,
+  });
+}
+
+async function handlePublishQuest(request: IncomingMessage, response: ServerResponse) {
+  const payload = await readBody<PublishQuestPayload>(request);
+  await upsertPublishedQuest(payload.quest);
+  respondJson(response, 200, { quest: payload.quest });
+}
+
+async function handleListQuests(response: ServerResponse) {
+  const quests = await readPublishedQuests();
+  const activationIds = quests
+    .filter((quest) => isQuestReadyForActivation(quest))
+    .map((quest) => quest.id);
+
+  await Promise.all(activationIds.map((questId) => activatePublishedQuest(questId)));
+
+  await reconcilePendingJobs();
+
+  respondJson(response, 200, {
+    quests: await readPublishedQuests(),
+  });
+}
+
+async function handleCancelQuest(request: IncomingMessage, response: ServerResponse) {
+  const payload = await readBody<CancelQuestPayload>(request);
+  const quest = await updatePublishedQuest(payload.questId, (existing) => ({
+    ...existing,
+    status: payload.status,
+  }));
+
+  if (!quest) {
+    throw new Error(`Published quest not found for ${payload.questId}`);
+  }
+
+  respondJson(response, 200, {
+    questId: quest.id,
+    status: quest.status,
+  });
+}
+
+async function handleSubmitVerification(request: IncomingMessage, response: ServerResponse) {
+  if (!scriptEnv.genlayer.privateKey) {
+    throw new Error('GENLAYER_PRIVATE_KEY is required to submit verification jobs.');
+  }
+
+  const arcDeployment = readArcDeployment();
+  const genlayerDeployment = readGenLayerDeployment();
+  if (!arcDeployment) {
+    throw new Error('Arc escrow deployment not found. Run pnpm arc:deploy:escrow first.');
+  }
+  if (!genlayerDeployment) {
+    throw new Error('GenLayer verifier deployment not found. Run pnpm genlayer:deploy:verifier first.');
+  }
+
+  const payload = await readBody<SubmitVerificationPayload>(request);
+  const submissionIntent = payload.submission.submission;
+  const quest = await findPublishedQuest(submissionIntent.questId);
+  if (!quest) {
+    throw new Error(`Published quest not found for ${submissionIntent.questId}`);
+  }
+
+  await verifyParticipantSubmissionSignature(payload);
+  await validateSubmissionForSponsoredGenLayer(quest, payload);
+  await ensureQuestRegistered({ quest: buildQuestVerificationSpec(quest) });
+
+  const existing = await findJobBySubmissionId(submissionIntent.submissionId);
+  if (existing) {
+    respondJson(response, 200, {
+      jobId: existing.id,
+      submissionId: existing.submissionId,
+      genlayerTxHash: existing.genlayerTxHash,
+      status: existing.status,
+    });
+    return;
+  }
+
+  const { txHash } = await submitVerificationRequest({
+    privateKey: scriptEnv.genlayer.privateKey,
+    verifierAddress: genlayerDeployment.verifierAddress,
+    submissionId: submissionIntent.submissionId,
+    questId: submissionIntent.questId,
+    participantAddress: submissionIntent.participantAddress,
+    submissionPayloadJson: submissionIntent.submissionPayloadJson,
+  });
+
+  const now = new Date().toISOString();
+  const job: HybridVerificationJob = {
+    id: randomUUID(),
+    campaignId: quest.id,
+    questId: quest.id,
+    submissionId: submissionIntent.submissionId,
+    participantAddress: submissionIntent.participantAddress,
+    recipientAddress: submissionIntent.recipientAddress,
+    rewardAmountUnits: quest.rewardPerSubmissionUnits,
+    rewardTokenAddress: quest.rewardTokenAddress,
+    rewardTokenSymbol: quest.rewardTokenSymbol,
+    submissionPayloadJson: submissionIntent.submissionPayloadJson,
+    genlayerTxHash: txHash,
+    genlayerVerifierAddress: genlayerDeployment.verifierAddress,
+    arcEscrowAddress: arcDeployment.escrowAddress,
+    status: 'submitted',
+    attempts: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await upsertJob(job);
+
+  respondJson(response, 200, {
+    jobId: job.id,
+    submissionId: job.submissionId,
+    genlayerTxHash: txHash,
+    status: job.status,
+  });
+}
+
+async function handleManualDecision(request: IncomingMessage, response: ServerResponse) {
+  const payload = await readBody<ManualDecisionPayload>(request);
+  const job = await findJobBySubmissionId(payload.submissionId);
+
+  if (!job) {
+    throw new Error(`Hybrid verification job not found for submission ${payload.submissionId}`);
+  }
+
+  const now = new Date().toISOString();
+  const decisionSource = payload.actorType === 'client' ? 'client-fallback' : 'operator-fallback';
+
+  const updatedJob: HybridVerificationJob = payload.decision === 'approved'
+    ? {
+        ...job,
+        status: 'finalized-approved',
+        updatedAt: now,
+        finalizedAt: now,
+        decisionStatus: 'approved',
+        decisionReason: payload.note ?? 'Approved through Questfire fallback review.',
+        decisionSummary: 'Fallback review approved payout claim.',
+        decisionSource,
+        reviewedByType: payload.actorType,
+        reviewedByAddress: payload.actorAddress,
+        notes: payload.note ?? 'Fallback review approved reward claim.',
+      }
+    : {
+        ...job,
+        status: 'finalized-rejected',
+        updatedAt: now,
+        finalizedAt: now,
+        decisionStatus: 'rejected',
+        decisionReason: payload.note ?? 'Rejected through Questfire fallback review.',
+        decisionSummary: 'Fallback review rejected submission.',
+        decisionSource,
+        reviewedByType: payload.actorType,
+        reviewedByAddress: payload.actorAddress,
+        notes: payload.note ?? 'Fallback review rejected submission.',
+      };
+
+  await upsertJob(updatedJob);
+
+  respondJson(response, 200, {
+    submissionId: updatedJob.submissionId,
+    status: updatedJob.status,
+    updatedAt: updatedJob.updatedAt,
+  });
+}
+
+async function handleAuthorizeClaim(request: IncomingMessage, response: ServerResponse) {
+  await reconcilePendingJobs();
+
+  const payload = await readBody<ClaimAuthorizationPayload>(request);
+  const job = await refreshJobBySubmissionId(payload.submissionId);
+
+  if (!job) {
+    throw new Error(`Hybrid verification job not found for submission ${payload.submissionId}`);
+  }
+  if (job.status === 'paid') {
+    throw new Error('Reward has already been claimed.');
+  }
+  if (job.status !== 'finalized-approved') {
+    throw new Error(`Reward is not claimable yet. Current status: ${job.status}.`);
+  }
+  if (payload.recipientAddress.toLowerCase() !== job.recipientAddress.toLowerCase()) {
+    throw new Error('Claim recipient does not match the approved reward recipient.');
+  }
+
+  const signerEnv = resolveRequiredPayoutSignerEnv();
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 30 * 60);
+  const signature = await signRewardClaimApproval({
+    escrowAddress: job.arcEscrowAddress,
+    chainId: signerEnv.chainId,
+    signerPrivateKey: signerEnv.privateKey,
+    campaignId: job.campaignId,
+    submissionId: job.submissionId,
+    recipient: job.recipientAddress as Address,
+    amount: BigInt(job.rewardAmountUnits),
+    deadline,
+  });
+
+  respondJson(response, 200, {
+    chainId: signerEnv.chainId,
+    settlementNetwork: 'arc',
+    escrowAddress: job.arcEscrowAddress,
+    recipient: job.recipientAddress,
+    amount: job.rewardAmountUnits,
+    deadline: deadline.toString(),
+    signature,
+  });
+}
+
+async function handleCompleteClaim(request: IncomingMessage, response: ServerResponse) {
+  const payload = await readBody<{
+    submissionId: string;
+    arcPayoutTxHash: `0x${string}`;
+  }>(request);
+  const job = await findJobBySubmissionId(payload.submissionId);
+
+  if (!job) {
+    throw new Error(`Hybrid verification job not found for submission ${payload.submissionId}`);
+  }
+
+  const now = new Date().toISOString();
+  const updatedJob: HybridVerificationJob = {
+    ...job,
+    status: 'paid',
+    updatedAt: now,
+    finalizedAt: job.finalizedAt ?? now,
+    arcPayoutTxHash: payload.arcPayoutTxHash,
+  };
+  await upsertJob(updatedJob);
+
+  respondJson(response, 200, {
+    submissionId: updatedJob.submissionId,
+    status: updatedJob.status,
+    arcPayoutTxHash: updatedJob.arcPayoutTxHash,
+    updatedAt: updatedJob.updatedAt,
+  });
+}
+
+async function handleSubmissionStatus(request: IncomingMessage, response: ServerResponse, searchParams: URLSearchParams) {
+  await reconcilePendingJobs();
+
+  const ids = (searchParams.get('ids') ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  const jobs = await Promise.all(ids.map((id) => refreshJobBySubmissionId(id)));
+  const submissions = jobs
+    .filter((job): job is HybridVerificationJob => Boolean(job))
+    .map((job) => ({
+      submissionId: job.submissionId,
+      jobId: job.id,
+      status: job.status,
+      attempts: job.attempts,
+      genlayerTxHash: job.genlayerTxHash,
+      arcPayoutTxHash: job.arcPayoutTxHash,
+      decisionStatus: job.decisionStatus,
+      decisionConfidence: job.decisionConfidence,
+      decisionReason: job.decisionReason,
+      decisionSummary: job.decisionSummary,
+      decisionSource: job.decisionSource,
+      reviewedByType: job.reviewedByType,
+      reviewedByAddress: job.reviewedByAddress,
+      finalizedAt: job.finalizedAt,
+      updatedAt: job.updatedAt,
+    }));
+
+  respondJson(response, 200, { submissions });
+}
+
+export async function handleHttpRequest(request: IncomingMessage, response: ServerResponse) {
+  try {
+    const { pathname, searchParams } = getNormalizedPath(request);
+
+    if (request.method === 'OPTIONS') {
+      respondJson(response, 204, {});
+      return;
+    }
+
+    if (request.method === 'GET' && pathname === '/health') {
+      respondJson(response, 200, {
+        ok: true,
+        arcDeployment: Boolean(readArcDeployment()),
+        genlayerDeployment: Boolean(readGenLayerDeployment()),
+        databaseBacked: Boolean(process.env.DATABASE_URL ?? process.env.QUESTFIRE_DATABASE_URL),
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && pathname === '/quests/register') {
+      await handleRegisterQuest(request, response);
+      return;
+    }
+
+    if (request.method === 'POST' && pathname === '/quests/publish') {
+      await handlePublishQuest(request, response);
+      return;
+    }
+
+    if (request.method === 'POST' && pathname === '/quests/cancel') {
+      await handleCancelQuest(request, response);
+      return;
+    }
+
+    if (request.method === 'GET' && pathname === '/quests') {
+      await handleListQuests(response);
+      return;
+    }
+
+    if (request.method === 'POST' && pathname === '/submissions') {
+      await handleSubmitVerification(request, response);
+      return;
+    }
+
+    if (request.method === 'GET' && pathname === '/submissions/status') {
+      await handleSubmissionStatus(request, response, searchParams);
+      return;
+    }
+
+    if (request.method === 'POST' && pathname === '/submissions/manual-decision') {
+      await handleManualDecision(request, response);
+      return;
+    }
+
+    if (request.method === 'POST' && pathname === '/claims/authorize') {
+      await handleAuthorizeClaim(request, response);
+      return;
+    }
+
+    if (request.method === 'POST' && pathname === '/claims/complete') {
+      await handleCompleteClaim(request, response);
+      return;
+    }
+
+    respondError(response, 404, 'Not found');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown server error';
+    respondError(response, 500, message);
+  }
+}

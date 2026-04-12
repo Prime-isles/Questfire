@@ -21,8 +21,9 @@ function getNumberEnv(name: string, fallback: number) {
 export const scriptEnv = {
   cwd: process.cwd(),
   orchestrator: {
-    port: getNumberEnv('QUESTFIRE_ORCHESTRATOR_PORT', 8_787),
+    port: getNumberEnv('PORT', getNumberEnv('QUESTFIRE_ORCHESTRATOR_PORT', 8_787)),
   },
+  databaseUrl: getOptionalEnv('DATABASE_URL', getOptionalEnv('QUESTFIRE_DATABASE_URL', '')),
   arc: {
     rpcUrl: getOptionalEnv('VITE_ARC_RPC_URL', 'https://rpc.testnet.arc.network'),
     chainId: getNumberEnv('VITE_ARC_CHAIN_ID', 5_042_002),

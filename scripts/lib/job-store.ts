@@ -21,8 +21,7 @@ export interface HybridVerificationJob {
   rewardAmountUnits: string;
   rewardTokenAddress: `0x${string}`;
   rewardTokenSymbol: 'USDC' | 'EURC';
-  proofUri: string;
-  proofText: string;
+  submissionPayloadJson: string;
   genlayerTxHash: `0x${string}`;
   genlayerVerifierAddress: `0x${string}`;
   arcEscrowAddress: `0x${string}`;

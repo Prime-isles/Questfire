@@ -1,6 +1,6 @@
 import { formatUnits, parseUnits } from 'viem';
 
-export type TaskType = 'photo' | 'video' | 'screenshot' | 'text';
+export type TaskType = 'image' | 'video' | 'text' | 'url';
 export type StableTokenSymbol = 'USDC' | 'EURC';
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
 export type ValidationStage = 'deterministic' | 'ai' | 'decision';
@@ -8,6 +8,12 @@ export type PayoutStatus = 'pending' | 'claimable' | 'processing' | 'paid' | 'n/
 export type ReviewActorType = 'automation' | 'client' | 'operator';
 export type DecisionSource = 'deterministic' | 'genlayer' | 'client-fallback' | 'operator-fallback';
 export type QuestStatus = 'draft' | 'pending_approval' | 'scheduled' | 'active' | 'completed' | 'terminated';
+
+export interface SubmissionEvidence {
+  type: TaskType;
+  url?: string;
+  text?: string;
+}
 
 export interface Quest {
   id: string;
@@ -49,9 +55,8 @@ export interface Submission {
   questId: string;
   questTitle: string;
   participantAddress: string;
-  proofType: TaskType;
-  proofUrl: string;
-  proofText?: string;
+  evidenceType: TaskType;
+  evidence: SubmissionEvidence;
   status: SubmissionStatus;
   rejectionReason?: string;
   payoutStatus: PayoutStatus;
@@ -105,8 +110,7 @@ interface ExistingDraftQuestOptions {
 export interface SubmissionInput {
   questId: string;
   participantAddress: string;
-  proofUrl: string;
-  proofText?: string;
+  evidence: SubmissionEvidence;
 }
 
 export interface QuestArenaState {
@@ -152,6 +156,77 @@ function addDays(dateIso: string, days: number) {
 
 function getWordCount(text?: string) {
   return text?.trim().split(/\s+/).filter(Boolean).length ?? 0;
+}
+
+function isHttpUrl(value?: string) {
+  if (!value) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeTaskType(taskType: string): TaskType {
+  if (taskType === 'photo' || taskType === 'screenshot') {
+    return 'image';
+  }
+
+  if (taskType === 'image' || taskType === 'video' || taskType === 'text' || taskType === 'url') {
+    return taskType;
+  }
+
+  return 'text';
+}
+
+export function normalizeSubmissionEvidence(taskType: TaskType, evidence: SubmissionEvidence): SubmissionEvidence {
+  const normalizedType = normalizeTaskType(evidence.type);
+  const normalized = {
+    type: normalizedType,
+    url: evidence.url?.trim() || undefined,
+    text: evidence.text?.trim() || undefined,
+  } satisfies SubmissionEvidence;
+
+  if (taskType === 'text') {
+    return {
+      type: 'text',
+      text: normalized.text,
+    };
+  }
+
+  return {
+    type: taskType,
+    url: normalized.url,
+    text: normalized.text,
+  };
+}
+
+export function serializeSubmissionEvidence(evidence: SubmissionEvidence) {
+  const normalized = normalizeSubmissionEvidence(normalizeTaskType(evidence.type), evidence);
+  return JSON.stringify({
+    type: normalized.type,
+    url: normalized.url,
+    text: normalized.text,
+  });
+}
+
+export function parseSubmissionEvidencePayload(payloadJson: string): SubmissionEvidence {
+  const parsed = JSON.parse(payloadJson) as SubmissionEvidence;
+  return normalizeSubmissionEvidence(normalizeTaskType(parsed.type), parsed);
+}
+
+export function describeSubmissionEvidence(evidence: SubmissionEvidence) {
+  const shorten = (value: string) => value.length > 96 ? `${value.slice(0, 93)}...` : value;
+
+  if (evidence.type === 'text') {
+    return evidence.text ? shorten(evidence.text) : 'Text submission';
+  }
+
+  return evidence.url ? shorten(evidence.url) : `${evidence.type} evidence`;
 }
 
 function computePlatformFeeUnits(totalBudgetUnits: string) {
@@ -313,7 +388,7 @@ function buildQuestFromDraft(
     id: existing?.id ?? createQuestId(),
     title: input.title.trim(),
     description: input.description.trim(),
-    taskType: input.taskType,
+    taskType: normalizeTaskType(input.taskType),
     rewardTokenSymbol: input.rewardTokenSymbol,
     rewardTokenAddress: input.rewardTokenAddress,
     rewardTokenDecimals: input.rewardTokenDecimals,
@@ -361,6 +436,7 @@ export function updateQuestDraftFromInput(existingQuest: Quest, input: QuestDraf
 export function validateSubmission(quest: Quest, payload: SubmissionInput, existingSubmissions: Submission[], nowIso: string): SubmissionAssessment {
   const relevant = existingSubmissions.filter((submission) => submission.questId === quest.id);
   const attempts = getAttemptSummary(quest, existingSubmissions, payload.participantAddress);
+  const evidence = normalizeSubmissionEvidence(quest.taskType, payload.evidence);
   const now = new Date(nowIso);
   const startAt = new Date(quest.startDate);
   const endAt = new Date(quest.endDate);
@@ -452,7 +528,16 @@ export function validateSubmission(quest: Quest, payload: SubmissionInput, exist
   }
 
   if (quest.taskType === 'text') {
-    const wordCount = getWordCount(payload.proofText);
+    if (!evidence.text) {
+      return {
+        status: 'rejected' as const,
+        validationStage: 'deterministic' as const,
+        rejectionReason: 'Text is required.',
+        payoutStatus: 'n/a' as const,
+      };
+    }
+
+    const wordCount = getWordCount(evidence.text);
     if (wordCount < (quest.textMinimumWords ?? 0)) {
       return {
         status: 'rejected' as const,
@@ -472,33 +557,42 @@ export function validateSubmission(quest: Quest, payload: SubmissionInput, exist
     }
   }
 
-  if (quest.taskType !== 'text' && !payload.proofUrl) {
+  if (quest.taskType !== 'text' && !evidence.url) {
     return {
       status: 'rejected' as const,
       validationStage: 'deterministic' as const,
-      rejectionReason: 'Proof upload is required.',
+      rejectionReason: 'A public URL is required.',
+      payoutStatus: 'n/a' as const,
+    };
+  }
+
+  if (quest.taskType !== 'text' && !isHttpUrl(evidence.url)) {
+    return {
+      status: 'rejected' as const,
+      validationStage: 'deterministic' as const,
+      rejectionReason: 'Evidence URL must start with http:// or https://.',
       payoutStatus: 'n/a' as const,
     };
   }
 
   return {
     status: 'pending' as const,
-    validationStage: quest.taskType === 'screenshot' ? 'deterministic' as const : 'ai' as const,
+    validationStage: 'ai' as const,
     payoutStatus: 'pending' as const,
   };
 }
 
 export function createSubmissionRecord(quest: Quest, payload: SubmissionInput, existingSubmissions: Submission[], nowIso: string): Submission {
   const assessment = validateSubmission(quest, payload, existingSubmissions, nowIso);
+  const evidence = normalizeSubmissionEvidence(quest.taskType, payload.evidence);
 
   return {
     id: createSubmissionId(),
     questId: quest.id,
     questTitle: quest.title,
     participantAddress: payload.participantAddress,
-    proofType: quest.taskType,
-    proofUrl: payload.proofUrl,
-    proofText: payload.proofText?.trim() || undefined,
+    evidenceType: quest.taskType,
+    evidence,
     status: assessment.status,
     rejectionReason: assessment.rejectionReason,
     payoutStatus: assessment.payoutStatus,

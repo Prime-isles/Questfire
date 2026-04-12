@@ -4,7 +4,7 @@ import CampLayout from '@/components/CampLayout';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { DEFAULT_PARTICIPANT_ADDRESS, getAttemptSummary, resolveActorAddress } from '@/lib/quest-arena';
-import { Upload, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 
 export default function SubmitProof() {
   const { id } = useParams();
@@ -12,7 +12,7 @@ export default function SubmitProof() {
   const { getQuest, submitSubmission, submissions } = useQuestArena();
   const { address } = useWallet();
   const quest = id ? getQuest(id) : undefined;
-  const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState('');
   const [textProof, setTextProof] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   
@@ -30,8 +30,15 @@ export default function SubmitProof() {
     await submitSubmission({
       questId: quest.id,
       participantAddress,
-      proofUrl: file?.name ?? '',
-      proofText: textProof,
+      evidence: quest.taskType === 'text'
+        ? {
+            type: 'text',
+            text: textProof,
+          }
+        : {
+            type: quest.taskType,
+            url,
+          },
     });
     await new Promise((r) => setTimeout(r, 400));
     setIsSubmitting(false);
@@ -76,14 +83,21 @@ export default function SubmitProof() {
             </div>
           ) : (
             <div>
-              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Upload Proof</label>
-              <label className="flex flex-col items-center justify-center gap-3 p-8 rounded-lg border-2 border-dashed border-border bg-cream cursor-pointer hover:border-sage transition-colors">
-                <Upload className="w-8 h-8 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground font-body">
-                  {file ? file.name : `Drop your ${quest.taskType} here or click to browse`}
-                </span>
-                <input type="file" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} accept={quest.taskType === 'photo' || quest.taskType === 'screenshot' ? 'image/*' : 'video/*'} />
-              </label>
+              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Public URL</label>
+              <input
+                type="url"
+                required
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder={
+                  quest.taskType === 'url'
+                    ? 'https://x.com/...'
+                    : quest.taskType === 'image'
+                      ? 'https://.../image.jpg'
+                      : 'https://.../video.mp4'
+                }
+                className="w-full px-4 py-3 rounded-lg border-2 border-border bg-cream font-body text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-sage transition-colors"
+              />
             </div>
           )}
 

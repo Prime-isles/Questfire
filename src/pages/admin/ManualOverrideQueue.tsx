@@ -2,6 +2,7 @@ import { useState } from 'react';
 import CampLayout from '@/components/CampLayout';
 import ValidationPipeline from '@/components/ValidationPipeline';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
+import { describeSubmissionEvidence } from '@/lib/quest-arena';
 import { CheckCircle, XCircle, Loader2 } from 'lucide-react';
 
 export default function ManualOverrideQueue() {
@@ -47,7 +48,7 @@ export default function ManualOverrideQueue() {
               <ValidationPipeline stage={s.validationStage} status={s.status} />
 
               <div className="paper-card p-3">
-                <p className="text-xs text-muted-foreground font-body">Proof: <span className="text-foreground">{s.proofUrl || 'Text submission'}</span></p>
+                <p className="text-xs text-muted-foreground font-body">Evidence: <span className="text-foreground">{describeSubmissionEvidence(s.evidence)}</span></p>
               </div>
 
               {decided ? (

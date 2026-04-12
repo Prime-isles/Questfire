@@ -45,8 +45,10 @@ describe('quest arena engine', () => {
     const result = validateSubmission(activeQuest, {
       questId: activeQuest.id,
       participantAddress: '0xparticipant',
-      proofUrl: '',
-      proofText: 'This story clears the configured minimum.',
+      evidence: {
+        type: 'text',
+        text: 'This story clears the configured minimum.',
+      },
     }, [], '2026-04-02T10:00:00.000Z');
 
     expect(result.status).toBe('pending');
@@ -55,8 +57,8 @@ describe('quest arena engine', () => {
 
   it('allows a retry after a rejection when the quest policy permits it', () => {
     const quest = createQuestFromDraft(createBaseQuestDraft({
-      title: 'Photo Quest',
-      taskType: 'photo',
+      title: 'Image Quest',
+      taskType: 'image',
       rewardPerSubmission: '25',
       maxParticipants: 5,
       maxAttemptsPerParticipant: 2,
@@ -66,14 +68,20 @@ describe('quest arena engine', () => {
     const first = createSubmissionRecord(activeQuest, {
       questId: activeQuest.id,
       participantAddress: '0xparticipant',
-      proofUrl: 'proof.png',
+      evidence: {
+        type: 'image',
+        url: 'https://example.com/proof.png',
+      },
     }, [], '2026-04-02T10:00:00.000Z');
     const rejected = applySubmissionDecision(first, 'rejected', '2026-04-02T10:30:00.000Z');
 
     const retry = validateSubmission(activeQuest, {
       questId: activeQuest.id,
       participantAddress: '0xparticipant',
-      proofUrl: 'proof-2.png',
+      evidence: {
+        type: 'image',
+        url: 'https://example.com/proof-2.png',
+      },
     }, [rejected], '2026-04-02T11:00:00.000Z');
 
     expect(retry.status).toBe('pending');
@@ -92,7 +100,10 @@ describe('quest arena engine', () => {
     const pending = createSubmissionRecord(activeQuest, {
       questId: activeQuest.id,
       participantAddress: '0xparticipant',
-      proofUrl: 'video.mp4',
+      evidence: {
+        type: 'video',
+        url: 'https://example.com/video.mp4',
+      },
     }, [], '2026-04-02T10:00:00.000Z');
 
     const approved = applySubmissionDecision(pending, 'approved', '2026-04-02T11:00:00.000Z');
@@ -108,7 +119,7 @@ describe('quest arena engine', () => {
     const runtime = createQuestArenaRuntime('local');
     const quest = createQuestFromDraft(createBaseQuestDraft({
       title: 'Infra Quest',
-      taskType: 'photo',
+      taskType: 'image',
       rewardPerSubmission: '20',
       totalBudget: '1000',
     }), '0xclient', '2026-04-01T09:00:00.000Z');
@@ -203,7 +214,7 @@ describe('quest arena engine', () => {
           platformFeeBps: 200,
           platformFeeAmount: 2,
           platformFeeAmountUnits: '2000000',
-        },
+        } as never,
         createQuestFromDraft(createBaseQuestDraft({
           title: 'Real Quest',
         }), '0xclient', '2026-04-01T00:00:00.000Z'),
@@ -214,8 +225,11 @@ describe('quest arena engine', () => {
           questId: 'q1',
           questTitle: 'Legacy Demo Quest',
           participantAddress: '0xparticipant',
-          proofType: 'photo',
-          proofUrl: 'demo.png',
+          evidenceType: 'image',
+          evidence: {
+            type: 'image',
+            url: 'https://example.com/demo.png',
+          },
           status: 'approved',
           payoutStatus: 'paid',
           validationStage: 'decision',
@@ -223,7 +237,7 @@ describe('quest arena engine', () => {
           reward: 10,
           rewardUnits: '10000000',
           rewardTokenSymbol: 'USDC',
-        },
+        } as never,
       ],
       pendingFundingQuestId: 'q1',
       fallbackModeEnabled: true,

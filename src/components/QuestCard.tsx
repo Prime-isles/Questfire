@@ -1,18 +1,18 @@
 import { useNavigate } from 'react-router-dom';
-import { Camera, Video, Monitor, FileText, Users, Clock, Coins } from 'lucide-react';
+import { ImageIcon, Video, Link2, FileText, Users, Clock, Coins } from 'lucide-react';
 import type { Quest } from '@/lib/quest-arena';
 
 const typeIcons = {
-  photo: Camera,
+  image: ImageIcon,
   video: Video,
-  screenshot: Monitor,
+  url: Link2,
   text: FileText,
 };
 
 const typeLabels = {
-  photo: 'Photo',
+  image: 'Image',
   video: 'Video',
-  screenshot: 'Screenshot',
+  url: 'URL',
   text: 'Text',
 };
 

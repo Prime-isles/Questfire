@@ -1,6 +1,6 @@
 {
   "chain": "testnetBradbury",
-  "verifierAddress": "0xE0a2A67F04c8f80189E8b5Bc8684E20038c6D2D6",
-  "txHash": "0x238d788b850c7c4424648c2004193b282ab819d1b50488fee78f46365338466f",
-  "deployedAt": "2026-04-11T15:36:00.000Z"
+  "verifierAddress": "0xda047489A929AADfD13882a9C394D08340BFB362",
+  "txHash": "0x195f6402fe8df97aa14bc4116a461660b1a48f8e31c08c6bf1808a0b7271de70",
+  "deployedAt": "2026-04-12T02:00:33.000Z"
 }

@@ -16,8 +16,7 @@ interface VerificationManifest {
   rewardAmountUnits: string;
   rewardTokenAddress: Address;
   rewardTokenSymbol: 'USDC' | 'EURC';
-  proofUri: string;
-  proofText: string;
+  submissionPayloadJson: string;
 }
 
 function readManifest(fileArg: string) {
@@ -54,8 +53,7 @@ async function main() {
     submissionId: manifest.submissionId,
     questId: manifest.questId,
     participantAddress: manifest.participantAddress,
-    proofUri: manifest.proofUri,
-    proofText: manifest.proofText,
+    submissionPayloadJson: manifest.submissionPayloadJson,
   });
 
   const now = new Date().toISOString();
@@ -69,8 +67,7 @@ async function main() {
     rewardAmountUnits: manifest.rewardAmountUnits,
     rewardTokenAddress: manifest.rewardTokenAddress,
     rewardTokenSymbol: manifest.rewardTokenSymbol,
-    proofUri: manifest.proofUri,
-    proofText: manifest.proofText,
+    submissionPayloadJson: manifest.submissionPayloadJson,
     genlayerTxHash: txHash,
     genlayerVerifierAddress: genlayerDeployment.verifierAddress,
     arcEscrowAddress: arcDeployment.escrowAddress,

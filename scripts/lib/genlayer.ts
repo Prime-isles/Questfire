@@ -68,8 +68,7 @@ export async function submitVerificationRequest(params: {
   submissionId: string;
   questId: string;
   participantAddress: string;
-  proofUri: string;
-  proofText: string;
+  submissionPayloadJson: string;
 }) {
   const client = createGenLayerNodeClient(params.privateKey);
   const txHash = await client.writeContract({
@@ -79,8 +78,7 @@ export async function submitVerificationRequest(params: {
       params.submissionId,
       params.questId,
       params.participantAddress,
-      params.proofUri,
-      params.proofText,
+      params.submissionPayloadJson,
     ],
     value: 0n,
   });
@@ -106,7 +104,7 @@ export async function registerQuestSpec(params: {
         title: params.quest.title,
         objective: params.quest.objective,
         acceptance_criteria: params.quest.acceptanceCriteria,
-        proof_type: params.quest.proofType,
+        evidence_type: params.quest.evidenceType,
         brand_context: params.quest.brandContext,
         reward_token_symbol: params.quest.rewardTokenSymbol,
         start_at: params.quest.startAt,
@@ -167,8 +165,7 @@ export async function readSubmissionResult(params: {
   return JSON.parse(result) as {
     quest_id: string;
     participant_address: string;
-    proof_uri: string;
-    proof_text: string;
+    submission_payload_json: string;
     decision: {
       status: 'approved' | 'rejected';
       confidence: number;

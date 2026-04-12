@@ -2,10 +2,10 @@ import { useParams, useNavigate } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
-import { Camera, Video, Monitor, FileText, Users, Clock, Coins, Calendar } from 'lucide-react';
+import { ImageIcon, Video, Link2, FileText, Users, Clock, Coins, Calendar } from 'lucide-react';
 import { DEFAULT_PARTICIPANT_ADDRESS, getAttemptSummary, resolveActorAddress } from '@/lib/quest-arena';
 
-const typeIcons = { photo: Camera, video: Video, screenshot: Monitor, text: FileText };
+const typeIcons = { image: ImageIcon, video: Video, url: Link2, text: FileText };
 
 export default function QuestDetail() {
   const { id } = useParams();
@@ -32,7 +32,7 @@ export default function QuestDetail() {
               <Icon className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-xs font-body text-muted-foreground uppercase tracking-wide">{quest.taskType} Quest</span>
+              <span className="text-xs font-body text-muted-foreground uppercase tracking-wide">{quest.taskType} quest</span>
               <h1 className="text-2xl md:text-3xl font-heading font-bold text-foreground">{quest.title}</h1>
             </div>
           </div>
@@ -78,11 +78,11 @@ export default function QuestDetail() {
             <div className="paper-card p-4 flex items-center gap-3">
               <FileText className="w-5 h-5 text-pink" />
               <div>
-                <p className="text-xs text-muted-foreground font-body">Text Rules</p>
+                <p className="text-xs text-muted-foreground font-body">Evidence</p>
                 <p className="font-heading font-bold text-foreground">
                   {quest.taskType === 'text'
                     ? `${quest.textMinimumWords ?? 0}${quest.textMaximumWords ? `-${quest.textMaximumWords}` : '+'} words`
-                    : 'Not required'}
+                    : 'Public URL'}
                 </p>
               </div>
             </div>

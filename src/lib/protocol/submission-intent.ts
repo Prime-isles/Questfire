@@ -5,8 +5,7 @@ export interface SubmissionIntent {
   questId: string;
   participantAddress: Address;
   recipientAddress: Address;
-  proofUri: string;
-  proofText: string;
+  submissionPayloadJson: string;
   submittedAt: string;
 }
 
@@ -16,8 +15,7 @@ export const submissionIntentTypes = {
     { name: 'questId', type: 'string' },
     { name: 'participantAddress', type: 'address' },
     { name: 'recipientAddress', type: 'address' },
-    { name: 'proofUri', type: 'string' },
-    { name: 'proofText', type: 'string' },
+    { name: 'submissionPayloadJson', type: 'string' },
     { name: 'submittedAt', type: 'string' },
   ],
 } as const;

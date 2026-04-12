@@ -1,7 +1,7 @@
 import { parseUnits } from 'viem';
 import { appEnv } from '@/lib/env';
 import type { Quest, QuestArenaState, Submission } from '@/lib/quest-arena';
-import { hydrateQuests } from '@/lib/quest-arena';
+import { hydrateQuests, normalizeSubmissionEvidence, normalizeTaskType } from '@/lib/quest-arena';
 
 const LEGACY_DEMO_QUEST_IDS = new Set(['q1', 'q2', 'q3', 'q4', 'q5']);
 const LEGACY_DEMO_SUBMISSION_IDS = new Set(['s1', 's2', 's3', 's4', 's5']);
@@ -59,6 +59,7 @@ function migrateQuest(quest: Quest | Record<string, unknown>) {
 
   return {
     ...quest,
+    taskType: normalizeTaskType(String(quest.taskType ?? 'text')),
     rewardTokenSymbol: (quest.rewardTokenSymbol ?? 'USDC') as Quest['rewardTokenSymbol'],
     rewardTokenAddress: (quest.rewardTokenAddress ?? appEnv.arc.usdcAddress) as `0x${string}`,
     rewardTokenDecimals,
@@ -83,9 +84,22 @@ function migrateSubmission(submission: Submission | Record<string, unknown>, que
   const quest = questsById.get(String(submission.questId));
   const reward = Number(submission.reward ?? quest?.rewardPerSubmission ?? 0);
   const rewardTokenDecimals = quest?.rewardTokenDecimals ?? appEnv.arc.usdcDecimals;
+  const legacyType = normalizeTaskType(String(submission.evidenceType ?? submission.proofType ?? quest?.taskType ?? 'text'));
+  const evidence = normalizeSubmissionEvidence(
+    legacyType,
+    typeof submission.evidence === 'object' && submission.evidence
+      ? submission.evidence as Submission['evidence']
+      : {
+          type: legacyType,
+          url: typeof submission.proofUrl === 'string' ? submission.proofUrl : undefined,
+          text: typeof submission.proofText === 'string' ? submission.proofText : undefined,
+        },
+  );
 
   return {
     ...submission,
+    evidenceType: legacyType,
+    evidence,
     reward,
     rewardUnits: String(
       submission.rewardUnits ?? parseUnits(String(reward), rewardTokenDecimals),

@@ -19,7 +19,7 @@ class QuestArenaVerifier(gl.Contract):
           "title": "...",
           "objective": "...",
           "acceptance_criteria": ["...", "..."],
-          "proof_type": "text|photo|video|screenshot",
+          "evidence_type": "text|url|image|video",
           "brand_context": "...",
           "reward_token_symbol": "USDC|EURC",
           "start_at": "...",
@@ -37,13 +37,16 @@ class QuestArenaVerifier(gl.Contract):
         submission_id: str,
         quest_id: str,
         participant_address: str,
-        proof_uri: str,
-        proof_text: str,
+        submission_payload_json: str,
     ) -> str:
         if quest_id not in self.quests:
             raise gl.vm.UserError("unknown quest")
 
         quest_spec = json.loads(self.quests[quest_id])
+        submission_payload = json.loads(submission_payload_json)
+        evidence_type = submission_payload.get("type", "")
+        evidence_url = submission_payload.get("url", "")
+        evidence_text = submission_payload.get("text", "")
 
         def leader_fn():
             prompt = f"""
@@ -51,12 +54,14 @@ You are validating a Questfire quest submission.
 
 Quest title: {quest_spec.get("title", "")}
 Quest objective: {quest_spec.get("objective", "")}
-Proof type: {quest_spec.get("proof_type", "")}
+Required evidence type: {quest_spec.get("evidence_type", "")}
 Acceptance criteria: {json.dumps(quest_spec.get("acceptance_criteria", []), sort_keys=True)}
 Brand context: {quest_spec.get("brand_context", "")}
 Participant address: {participant_address}
-Submission proof URI: {proof_uri}
-Submission proof text: {proof_text}
+Submission payload JSON: {json.dumps(submission_payload, sort_keys=True)}
+Submission evidence type: {evidence_type}
+Submission evidence URL: {evidence_url}
+Submission evidence text: {evidence_text}
 
 Return JSON with this exact schema:
 {{
@@ -89,8 +94,7 @@ You are a validator checking whether a leader's Questfire verification result is
 
 Quest objective: {quest_spec.get("objective", "")}
 Acceptance criteria: {json.dumps(quest_spec.get("acceptance_criteria", []), sort_keys=True)}
-Submission proof URI: {proof_uri}
-Submission proof text: {proof_text}
+Submission payload JSON: {json.dumps(submission_payload, sort_keys=True)}
 Proposed result: {json.dumps(leader_data, sort_keys=True)}
 
 Answer with JSON:
@@ -108,8 +112,7 @@ Accept if the proposed result is reasonable for the evidence and the criteria.
             {
                 "quest_id": quest_id,
                 "participant_address": participant_address,
-                "proof_uri": proof_uri,
-                "proof_text": proof_text,
+                "submission_payload_json": submission_payload_json,
                 "decision": decision,
             },
             sort_keys=True,
