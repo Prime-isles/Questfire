@@ -18,7 +18,7 @@ const roles = [
     label: 'Participant',
     desc: 'Discover quests, submit proof, and earn rewards.',
     icon: Compass,
-    path: '/participant/dashboard',
+    path: '/participant',
     accent: 'sage' as const,
   },
   {

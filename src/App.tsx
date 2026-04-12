@@ -22,6 +22,7 @@ import MySubmissions from "./pages/participant/MySubmissions";
 import ParticipantDashboard from "./pages/participant/ParticipantDashboard";
 import AdminDashboard from "./pages/admin/AdminDashboard";
 import ManualOverrideQueue from "./pages/admin/ManualOverrideQueue";
+import ClientQuestPreview from "./pages/client/ClientQuestPreview";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -47,6 +48,7 @@ const App = () => (
                     <Route path="/client" element={<ClientDashboard />} />
                     <Route path="/client/create" element={<CreateQuest />} />
                     <Route path="/client/fund" element={<FundBudget />} />
+                    <Route path="/client/quest-preview/:id" element={<ClientQuestPreview />} />
                     <Route path="/participant" element={<QuestFeed />} />
                     <Route path="/participant/dashboard" element={<ParticipantDashboard />} />
                     <Route path="/participant/quest/:id" element={<QuestDetail />} />
