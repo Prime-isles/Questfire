@@ -82,7 +82,7 @@ export default function ClientDashboard() {
             {q.status === 'pending_approval' && (
               <div className="paper-card p-4 flex items-center justify-between gap-3">
                 <p className="text-sm text-muted-foreground font-body">
-                  Quest approval is pending. You can cancel and refund while verification setup is still queued.
+                  Quest is pending approval. You can cancel while it's still in review.
                 </p>
                 <button
                   onClick={() => handleCancelPendingQuest(q.id)}
