@@ -1,17 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { recoverTypedDataAddress, type Address } from 'viem';
-import { ExecutionResult, TransactionStatus } from 'genlayer-js/types';
 import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments';
 import { resolveRequiredPayoutSignerEnv, scriptEnv } from '../lib/env';
-import {
-  getGenLayerTransaction,
-  readRegisteredQuest,
-  readSubmissionResult,
-  registerQuestSpec,
-  submitVerificationRequest,
-} from '../lib/genlayer';
-import { signRewardClaimApproval } from '../lib/arc';
 import {
   buildQuestVerificationSpec,
   type CancelQuestPayload,
@@ -37,6 +28,25 @@ import type { HybridVerificationJob } from '../lib/job-store';
 const questActivationInFlight = new Set<string>();
 const QUEST_APPROVAL_GRACE_PERIOD_MS = 15_000;
 const REQUEST_DRIVEN_RECONCILE_LIMIT = 20;
+
+async function loadGenLayerRuntime() {
+  const [
+    genlayerLib,
+    genlayerTypes,
+  ] = await Promise.all([
+    import('../lib/genlayer'),
+    import('genlayer-js/types'),
+  ]);
+
+  return {
+    ...genlayerLib,
+    ...genlayerTypes,
+  };
+}
+
+async function loadArcRuntime() {
+  return import('../lib/arc');
+}
 
 function respondJson(response: ServerResponse, statusCode: number, payload: unknown) {
   response.writeHead(statusCode, {
@@ -268,6 +278,11 @@ async function ensureQuestRegistered(payload: RegisterQuestPayload) {
     throw new Error('GENLAYER_PRIVATE_KEY is required to register quests.');
   }
 
+  const {
+    readRegisteredQuest,
+    registerQuestSpec,
+  } = await loadGenLayerRuntime();
+
   const existing = await readRegisteredQuest({
     verifierAddress: deployment.verifierAddress,
     questId: payload.quest.questId,
@@ -319,6 +334,13 @@ async function refreshJob(job: HybridVerificationJob): Promise<HybridVerificatio
   if (!scriptEnv.genlayer.privateKey || !canAttemptDecisionRefresh(job)) {
     return job;
   }
+
+  const {
+    getGenLayerTransaction,
+    readSubmissionResult,
+    ExecutionResult,
+    TransactionStatus,
+  } = await loadGenLayerRuntime();
 
   const tx = await getGenLayerTransaction({
     privateKey: scriptEnv.genlayer.privateKey,
@@ -515,6 +537,8 @@ async function handleSubmitVerification(request: IncomingMessage, response: Serv
   await validateSubmissionForSponsoredGenLayer(quest, payload);
   await ensureQuestRegistered({ quest: buildQuestVerificationSpec(quest) });
 
+  const { submitVerificationRequest } = await loadGenLayerRuntime();
+
   const existing = await findJobBySubmissionId(submissionIntent.submissionId);
   if (existing) {
     respondJson(response, 200, {
@@ -634,6 +658,7 @@ async function handleAuthorizeClaim(request: IncomingMessage, response: ServerRe
   }
 
   const signerEnv = resolveRequiredPayoutSignerEnv();
+  const { signRewardClaimApproval } = await loadArcRuntime();
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 30 * 60);
   const signature = await signRewardClaimApproval({
     escrowAddress: job.arcEscrowAddress,
