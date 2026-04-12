@@ -104,6 +104,7 @@ export async function registerQuestSpec(params: {
         title: params.quest.title,
         objective: params.quest.objective,
         acceptance_criteria: params.quest.acceptanceCriteria,
+        verification_guidance: params.quest.verificationGuidance,
         evidence_type: params.quest.evidenceType,
         brand_context: params.quest.brandContext,
         reward_token_symbol: params.quest.rewardTokenSymbol,

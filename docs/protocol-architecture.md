@@ -1,191 +1,225 @@
 # Questfire Protocol Architecture
 
-Questfire is a hybrid application:
+## System Goal
 
-- Arc is the settlement and application chain.
-- GenLayer is the verification and intelligence layer.
-- The web app orchestrates both and presents one quest workflow to users.
+Questfire turns sponsored internet tasks into a verifiable, escrow-backed workflow:
+
+- sponsors lock reward budgets before work begins
+- participants submit public evidence for task completion
+- verification is performed by a GenLayer Intelligent Contract
+- approved payouts are claimed from Arc escrow
+
+The system deliberately splits value settlement from evidence evaluation instead of forcing both concerns into one execution environment.
+
+## Why The Stack Is Split
+
+### Arc: funding and payout settlement
+
+Arc is the settlement layer for Questfire.
+
+That choice matches Arc’s documented properties:
+
+- Arc Testnet uses USDC as the native gas token
+- Arc documents deterministic finality as a core network feature
+- Arc is EVM-compatible, which keeps escrow and claim logic straightforward
+
+Arc references:
+
+- [Welcome to Arc](https://docs.arc.network/arc/concepts/welcome-to-arc)
+- [Connect to Arc](https://docs.arc.network/arc/references/connect-to-arc)
+- [Gas and Fees](https://docs.arc.network/arc/references/gas-and-fees)
+
+### GenLayer: verification and decisioning
+
+GenLayer is the verification layer for Questfire.
+
+That choice matches GenLayer’s documented model:
+
+- Intelligent Contracts can perform non-deterministic work
+- web content can be fetched during contract execution
+- validator consensus is reached through the Equivalence Principle
+- contracts can return structured decisions instead of binary deterministic checks only
+
+GenLayer references:
+
+- [Architecture Overview of Decentralized Applications Using GenLayer](https://docs.genlayer.com/developers/decentralized-applications/architecture-overview)
+- [The Equivalence Principle](https://docs.genlayer.com/developers/intelligent-contracts/equivalence-principle)
+- [Web Access](https://docs.genlayer.com/developers/intelligent-contracts/features/web-access)
 
 ## Responsibility Split
 
-### Arc
+### Arc owns
 
-Arc owns:
-
-- wallet connectivity
 - campaign funding
-- escrowed reward balances
+- escrow custody of reward budgets
 - platform fee collection
-- participant reward claims
-- final user-visible settlement state
+- participant reward release
+- refund and cancellation mechanics
+- final financial state
 
-This matches Arc's documented role as a public EVM-compatible network with deterministic finality, stablecoin-native fees, and USDC as the native gas token. Sources:
+### GenLayer owns
 
-- [Welcome to Arc](https://docs.arc.network/arc/concepts/welcome-to-arc)
-- [Gas and Fees](https://docs.arc.network/arc/references/gas-and-fees)
-- [Connect to Arc](https://docs.arc.network/arc/references/connect-to-arc)
+- quest verification specs
+- submission evaluation
+- public web evidence retrieval where needed
+- approval or rejection decisions
+- confidence and decision reasoning
 
-### GenLayer
+### The application layer owns
 
-GenLayer owns:
+- sponsor and participant UX
+- typed submission intent signing
+- orchestrator APIs
+- persistence of quest and job state
+- synchronization between Arc receipts and GenLayer decisions
+- manual fallback review when automation cannot safely finalize
 
-- submission verification rules
-- non-deterministic evaluation using web access and LLM reasoning
-- validator-backed consensus over acceptance or rejection
-- final verification receipts used to authorize payout claims
+## End-To-End Flow
 
-This follows GenLayer's Intelligent Contract model, where non-deterministic calls happen inside nondeterministic blocks and consensus is achieved through the Equivalence Principle and Optimistic Democracy. Sources:
+1. A sponsor creates a quest in the frontend.
+2. The sponsor funds the quest on Arc through `QuestRewardsEscrow`.
+3. The quest is published and registered in the GenLayer verifier.
+4. A participant submits evidence and signs a typed submission intent.
+5. The orchestrator sends `verify_submission` to the GenLayer contract.
+6. The GenLayer verifier evaluates the submission against the registered quest spec.
+7. If approved, the orchestrator signs an Arc claim authorization for the participant.
+8. The participant claims the reward from Arc escrow.
+9. The application reconciles verification and payout state back into the user-facing submission record.
 
-- [Introduction to Intelligent Contracts](https://docs.genlayer.com/developers/intelligent-contracts/introduction)
-- [Architecture Overview of DApps Using GenLayer](https://docs.genlayer.com/developers/decentralized-applications/architecture-overview)
-- [Non-determinism](https://docs.genlayer.com/developers/intelligent-contracts/features/non-determinism)
-- [The Equivalence Principle](https://docs.genlayer.com/developers/intelligent-contracts/equivalence-principle)
-- [Writing to Intelligent Contracts](https://docs.genlayer.com/developers/decentralized-applications/writing-data)
+## Verification Model
 
-## Repository Layout
-
-- [src/lib/quest-arena.ts](/C:/Users/LDC/Documents/Questfire-quests/src/lib/quest-arena.ts:1): core quest domain model, evidence normalization, and deterministic accounting
-- [src/contexts/QuestArenaContext.tsx](/C:/Users/LDC/Documents/Questfire-quests/src/contexts/QuestArenaContext.tsx:1): UI-facing state provider
-- [src/lib/protocol/types.ts](/C:/Users/LDC/Documents/Questfire-quests/src/lib/protocol/types.ts:1): Arc and GenLayer adapter contracts
-- [src/lib/protocol/runtime.ts](/C:/Users/LDC/Documents/Questfire-quests/src/lib/protocol/runtime.ts:1): runtime selector between local and hybrid modes
-- [src/lib/protocol/arc-settlement.ts](/C:/Users/LDC/Documents/Questfire-quests/src/lib/protocol/arc-settlement.ts:1): Arc funding and claim adapter boundary
-- [src/lib/protocol/genlayer-verification.ts](/C:/Users/LDC/Documents/Questfire-quests/src/lib/protocol/genlayer-verification.ts:1): GenLayer verification adapter boundary
-- [src/lib/protocol/orchestrator.ts](/C:/Users/LDC/Documents/Questfire-quests/src/lib/protocol/orchestrator.ts:1): shared Questfire orchestrator request and sync contracts
-- [contracts/arc/QuestRewardsEscrow.sol](/C:/Users/LDC/Documents/Questfire-quests/contracts/arc/QuestRewardsEscrow.sol:1): Arc escrow and claim-approval contract scaffold
-- [contracts/genlayer/QuestArenaVerifier.py](/C:/Users/LDC/Documents/Questfire-quests/contracts/genlayer/QuestArenaVerifier.py:1): GenLayer intelligent contract scaffold
-- [scripts/server/orchestrator.ts](/C:/Users/LDC/Documents/Questfire-quests/scripts/server/orchestrator.ts:1): local HTTP control plane for GenLayer writes, status sync, and Arc claim authorization
-- [scripts/worker/reconcile.ts](/C:/Users/LDC/Documents/Questfire-quests/scripts/worker/reconcile.ts:1): optional polling utility retained from the earlier worker-based reconciliation model
-
-## Runtime Modes
-
-### Local
-
-Used now for product development:
-
-- funding is simulated through the Arc adapter
-- verification is simulated through the GenLayer adapter
-- the UI keeps working without backend dependencies
-
-### Hybrid
-
-Target submission mode:
-
-1. client funds a campaign on Arc
-2. app stores the Arc campaign reference
-3. participant submits structured evidence
-4. app writes the verification request to GenLayer
-5. app waits for an accepted or finalized verification receipt
-6. if approved, orchestrator signs an Arc claim authorization
-7. participant claims from Arc escrow
-8. app records both verification and payout receipts
-
-## Live Hybrid Flow
-
-The current hybrid path is split into two required execution zones plus one optional utility:
-
-### Browser
-
-- uses the connected wallet to approve Arc stablecoins and call `fundCampaign`
-- switches the wallet onto Arc Testnet if required
-- signs a typed submission intent that includes canonical `submission_payload_json`
-- submits quest registration and verification requests to the local orchestrator service
-- polls orchestrator job snapshots and updates local UI state without changing the current screens
-- claims approved rewards from Arc escrow after receiving an orchestrator-signed authorization
-
-### Orchestrator
-
-- exposes `POST /quests/register` to write quest specs into the GenLayer verifier
-- exposes `POST /submissions` to submit verification jobs to GenLayer and persist a local job record
-- exposes `GET /submissions/status` so the browser can reconcile pending submissions
-- exposes `POST /claims/authorize` so approved participants can claim from Arc escrow
-- exposes `POST /claims/complete` so the browser can persist a successful Arc claim
-- keeps private keys off the frontend
-
-### Optional Poller
-
-- [scripts/worker/reconcile.ts](/C:/Users/LDC/Documents/Questfire-quests/scripts/worker/reconcile.ts:1) still exists for polling-based reconciliation experiments
-- the current browser + orchestrator claim flow does not require this worker to operate
-
-## Evidence Model
-
-Questfire currently supports four quest evidence types:
+Questfire currently supports four evidence types:
 
 - `text`
 - `url`
 - `image`
 - `video`
 
-Submission evidence is normalized into one canonical JSON payload before signing, storage, and verification:
+All evidence is normalized into canonical JSON before signing, storage, and verification.
+
+Example:
 
 ```json
 {
   "type": "url",
-  "url": "https://example.com/post",
+  "url": "https://x.com/example/status/123",
   "text": ""
 }
 ```
 
-Notes:
+### Why normalization matters
 
-- text quests submit text directly
-- url quests submit a public URL
-- image and video quests submit public media URLs
-- raw local file uploads are intentionally not part of the current hybrid MVP because GenLayer needs retrievable evidence, not browser-only file handles
+Questfire uses the same normalized payload across:
 
-## Operations
+- wallet-signed submission intents
+- orchestrator persistence
+- GenLayer verification input
 
-### Required environment
+That eliminates ambiguity between what the participant submitted and what the verifier evaluated.
 
-- `VITE_QUEST_ARENA_RUNTIME=hybrid`
-- `VITE_QUESTFIRE_ORCHESTRATOR_URL=http://localhost:8787`
-- `VITE_ARC_RPC_URL=https://rpc.testnet.arc.network`
-- `VITE_ARC_CHAIN_ID=5042002`
-- `VITE_ARC_USDC_ADDRESS=0x3600000000000000000000000000000000000000`
-- `VITE_ARC_USDC_DECIMALS=6`
-- `VITE_ARC_ESCROW_ADDRESS=<deployed escrow>`
-- `VITE_GENLAYER_RPC_URL=<genlayer rpc>`
-- `VITE_GENLAYER_VERIFIER_ADDRESS=<deployed verifier>`
-- `ARC_DEPLOYER_PRIVATE_KEY=<arc deployer>`
-- `ARC_OPERATOR_PRIVATE_KEY=<arc payout operator>`
-- `ARC_TREASURY_ADDRESS=<platform treasury>`
-- `GENLAYER_PRIVATE_KEY=<genlayer operator>`
+### URL quest behavior
 
-Arc's official docs list Arc Testnet at RPC `https://rpc.testnet.arc.network`, chain ID `5042002`, and USDC as the native currency. They also publish `0x3600000000000000000000000000000000000000` as Arc Testnet's optional ERC-20 USDC interface.
+URL quests are treated as fetch-and-confirm tasks, not as screenshot-only tasks.
 
-### Deployment sequence
+The verifier now:
 
-1. `pnpm arc:deploy:escrow`
-2. `pnpm genlayer:deploy:verifier`
-3. `pnpm orchestrator:serve`
-4. `pnpm dev`
+- receives the quest objective plus explicit verification guidance
+- fetches public content from the submitted URL
+- uses fetched content as primary evidence when the task itself is URL-based
+- rejects only when the requirement cannot be confirmed from the submitted payload and public evidence
 
-### Submission lifecycle
+This is important for growth quests such as public X posts, landing pages, campaigns, referral pages, and other externally hosted actions where the proof is the URL itself.
 
-1. Sponsor funds a quest from the browser on Arc.
-2. Frontend calls `POST /quests/register` so the verifier has the quest spec.
-3. Participant submits structured evidence.
-4. Frontend calls `POST /submissions`.
-5. Orchestrator writes `verify_submission` on GenLayer and stores a job record.
-6. Orchestrator checks finality and reads the GenLayer decision when the UI syncs status or requests claim authorization.
-7. If approved, orchestrator signs an Arc claim authorization for that submission and recipient.
-8. Participant claims from Arc escrow in the browser.
-9. Frontend polling updates the visible submission state from the orchestrator snapshot endpoint.
+## Contract Surfaces
 
-## Infra Standards Applied
+### Arc contract
 
-- runtime config is explicit through environment variables in `.env.example`
-- Arc and GenLayer responsibilities are separated through typed adapters
-- chain config is centralized in one Arc network module
-- contract artifacts live beside the app, not hidden in UI code
-- Arc funding is user-signed in the browser while GenLayer control-plane writes stay server-side
-- structured evidence is normalized before signing, storage, and verification
-- verification jobs are persisted to disk and reconciled asynchronously
-- scripts are typechecked separately with `pnpm typecheck:infra`
-- local mode preserves fast iteration while hybrid mode is the intended production architecture
+[`contracts/arc/QuestRewardsEscrow.sol`](/C:/Users/LDC/Documents/Questfire-quests/contracts/arc/QuestRewardsEscrow.sol:1)
 
-## Remaining Work
+Key functions:
 
-- replace the JSON file job store with a durable database and idempotent queue
-- add real storage for media-backed evidence URLs instead of relying on user-hosted assets
-- add contract and end-to-end tests against GenLayer dev tooling and Arc testnet fixtures
-- move the orchestrator into a deployable service boundary with auth, observability, and secret management
+- `fundCampaign`
+- `claimReward`
+- `cancelCampaign`
+- `refundUnusedBudget`
+- `collectPlatformFee`
+
+The contract enforces:
+
+- sponsor-funded escrow
+- payout signer authorization
+- one-time reward release per submission
+- explicit campaign close and refund paths
+
+### GenLayer contract
+
+[`contracts/genlayer/QuestArenaVerifier.py`](/C:/Users/LDC/Documents/Questfire-quests/contracts/genlayer/QuestArenaVerifier.py:1)
+
+Key functions:
+
+- `register_quest`
+- `verify_submission`
+- `get_quest`
+- `get_submission_result`
+
+The contract stores normalized quest specs and submission decisions, then uses GenLayer non-deterministic execution to evaluate whether a submission satisfies the task.
+
+## Orchestrator Role
+
+[`scripts/server/handlers.ts`](/C:/Users/LDC/Documents/Questfire-quests/scripts/server/handlers.ts:1)
+
+The orchestrator is the control plane between the frontend, Arc, and GenLayer.
+
+It exposes endpoints for:
+
+- quest registration
+- quest publication and cancellation
+- verification submission
+- submission status reconciliation
+- manual decision override
+- Arc claim authorization
+- claim completion recording
+
+This keeps private keys and control-plane writes off the frontend while preserving a single application workflow.
+
+## Data and State
+
+Questfire persists two operational datasets:
+
+- published quests
+- hybrid verification jobs
+
+In local development these can fall back to JSON files under `runtime-data/`.
+In deployment they can be backed by Neon Postgres through the request handlers.
+
+## Trust And Failure Handling
+
+Questfire is built around explicit failure boundaries:
+
+- Arc custody does not depend on GenLayer availability
+- GenLayer verification does not require direct access to Arc signing keys
+- the orchestrator can move jobs into manual review when GenLayer outcomes are degraded or ambiguous
+- participants only claim rewards after an approval is materialized into a signed Arc authorization
+
+This separation is important because verification failure and settlement failure should not be the same class of incident.
+
+## Current Design Choice
+
+The current product is optimized for public, inspectable proofs rather than private uploads.
+
+That means:
+
+- text is submitted directly
+- non-text evidence is submitted as a public URL
+- image and video quests currently assume externally retrievable assets
+- browser-only file proofs are intentionally not part of the hybrid verification path
+
+## Production Hardening Still Ahead
+
+The repository already demonstrates the core protocol split. The remaining production work is operational rather than conceptual:
+
+- stronger persistence and queuing for verification jobs
+- observability around verification latency and payout success
+- authenticated operator tooling
+- asset storage for richer proof types
+- end-to-end tests against deployed Arc and GenLayer environments

@@ -293,6 +293,7 @@ async function ensureQuestRegistered(payload: RegisterQuestPayload) {
     title: payload.quest.title,
     objective: payload.quest.objective,
     acceptance_criteria: payload.quest.acceptanceCriteria,
+    verification_guidance: payload.quest.verificationGuidance,
     evidence_type: payload.quest.evidenceType,
     brand_context: payload.quest.brandContext,
     reward_token_symbol: payload.quest.rewardTokenSymbol,

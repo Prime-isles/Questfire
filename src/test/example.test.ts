@@ -9,6 +9,7 @@ import {
   updateQuestDraftFromInput,
   validateSubmission,
 } from '@/lib/quest-arena';
+import { buildQuestVerificationSpec } from '@/lib/protocol/orchestrator';
 import { createQuestArenaRuntime } from '@/lib/protocol/runtime';
 
 function createBaseQuestDraft(overrides: Partial<Parameters<typeof createQuestFromDraft>[0]> = {}) {
@@ -53,6 +54,23 @@ describe('quest arena engine', () => {
 
     expect(result.status).toBe('pending');
     expect(result.validationStage).toBe('ai');
+  });
+
+  it('builds URL quest specs that tell the verifier to fetch the submitted page', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Copy and paste any Twitter URL with 10k+ impressions',
+      description: 'Submit any public X/Twitter post URL whose public view count is at least 10k.',
+      taskType: 'url',
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const spec = buildQuestVerificationSpec(quest);
+
+    expect(spec.objective).toContain('Quest title: Copy and paste any Twitter URL with 10k+ impressions');
+    expect(spec.objective).toContain('Quest description: Submit any public X/Twitter post URL whose public view count is at least 10k.');
+    expect(spec.acceptanceCriteria.some((criterion) => criterion.includes('open the linked content'))).toBe(true);
+    expect(spec.acceptanceCriteria.some((criterion) => criterion.includes('primary evidence'))).toBe(true);
+    expect(spec.verificationGuidance.some((entry) => entry.includes('fetch and inspect the linked page'))).toBe(true);
+    expect(spec.verificationGuidance.some((entry) => entry.includes('public view count as the observable impression count'))).toBe(true);
   });
 
   it('allows a retry after a rejection when the quest policy permits it', () => {

@@ -9,6 +9,7 @@ export interface QuestVerificationSpec {
   objective: string;
   evidenceType: Quest['taskType'];
   acceptanceCriteria: string[];
+  verificationGuidance: string[];
   brandContext: string;
   rewardTokenSymbol: Quest['rewardTokenSymbol'];
   startAt: string;
@@ -72,13 +73,32 @@ async function readJson<T>(input: RequestInfo | URL, init?: RequestInit) {
 }
 
 export function buildQuestVerificationSpec(quest: Quest): QuestVerificationSpec {
+  const trimmedTitle = quest.title.trim();
+  const trimmedDescription = quest.description.trim();
+  const objective = trimmedTitle && trimmedDescription && trimmedTitle !== trimmedDescription
+    ? `Quest title: ${trimmedTitle}\nQuest description: ${trimmedDescription}`
+    : trimmedDescription || trimmedTitle;
   const acceptanceCriteria = [
-    `The submission should directly satisfy this quest objective: ${quest.description}`,
+    `The submission should directly satisfy this quest objective: ${objective}`,
     `The submitted evidence should match the required ${quest.taskType} format and be clearly attributable to the participant.`,
     `The quest runs from ${quest.startDate} until ${quest.endDate}. Evidence outside that window should be rejected.`,
     `The payout token for valid submissions is ${quest.rewardTokenSymbol}.`,
     'If the evidence is ambiguous, low quality, inconsistent, or insufficient to verify confidently, reject the submission.',
   ];
+  const verificationGuidance = [
+    'Validate the quest against the real task instructions, not only against whether the participant restated every fact in the submission payload.',
+  ];
+
+  if (quest.taskType !== 'text') {
+    acceptanceCriteria.push('When a public URL is submitted, the verifier should open the linked content and confirm whether it satisfies the quest instead of requiring a separate screenshot or manual transcription of facts already visible on the page.');
+    verificationGuidance.push('If a public URL is present, fetch and inspect the linked page before deciding.');
+  }
+
+  if (quest.taskType === 'url') {
+    acceptanceCriteria.push('For URL tasks, the linked page or post itself is the primary evidence. A plain URL submission is acceptable when the linked content can be inspected and confirmed.');
+    verificationGuidance.push('Treat the linked page or post as the primary evidence artifact for URL quests.');
+    verificationGuidance.push('If the URL points to an X/Twitter post and the public page exposes a view count, treat that public view count as the observable impression count unless the quest explicitly requires a different metric.');
+  }
 
   if (quest.taskType === 'text') {
     if (typeof quest.textMinimumWords === 'number' && quest.textMinimumWords > 0) {
@@ -92,10 +112,11 @@ export function buildQuestVerificationSpec(quest: Quest): QuestVerificationSpec 
 
   return {
     questId: quest.id,
-    title: quest.title,
-    objective: quest.description,
+    title: trimmedTitle,
+    objective,
     evidenceType: quest.taskType,
     acceptanceCriteria,
+    verificationGuidance,
     brandContext: 'Questfire uses GenLayer for verification consensus and Arc for funding and settlement.',
     rewardTokenSymbol: quest.rewardTokenSymbol,
     startAt: quest.startDate,

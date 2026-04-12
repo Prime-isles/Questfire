@@ -1,6 +1,6 @@
 {
   "chain": "studionet",
-  "verifierAddress": "0xC83a061b47B66a465983ce2a81321A341F52f2CB",
-  "txHash": "0xb2b51c185c721bdbb3939f48ea2e60848c35e0026841a0f6766ad736bca28383",
-  "deployedAt": "2026-04-12T03:40:31.565Z"
+  "verifierAddress": "0x9195F03f59828d19E80dA7A9ccAB4FD3B9987E3f",
+  "txHash": "0xe81b300775819497d480c739ceaecb3f2430a2456998d6564f986f80d31b118f",
+  "deployedAt": "2026-04-12T10:03:52.360Z"
 }
