@@ -22,6 +22,7 @@ import MySubmissions from "./pages/participant/MySubmissions";
 import ParticipantDashboard from "./pages/participant/ParticipantDashboard";
 import AdminDashboard from "./pages/admin/AdminDashboard";
 import ManualOverrideQueue from "./pages/admin/ManualOverrideQueue";
+import ClientQuestPreview from "./pages/client/ClientQuestPreview";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
