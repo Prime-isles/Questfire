@@ -88,6 +88,11 @@ export default function QuestCard({
           {new Date(quest.endDate).toLocaleString()}
         </span>
       </div>
+      {extraActions && (
+        <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border">
+          {extraActions}
+        </div>
+      )}
     </button>
   );
 }
