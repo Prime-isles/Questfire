@@ -77,22 +77,29 @@ export default function ClientDashboard() {
             <QuestCard
               quest={q}
               linkBase="/client/quest-preview"
-              linkTo={q.status === 'draft' ? `/client/create?questId=${q.id}` : undefined}
+              linkTo={q.status === 'draft' ? `/client/fund?questId=${q.id}` : undefined}
+              extraActions={
+                <>
+                  {q.status === 'draft' && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); navigate(`/client/create?questId=${q.id}`); }}
+                      className="btn-camp text-xs py-1.5 px-3"
+                    >
+                      Edit Draft
+                    </button>
+                  )}
+                  {q.status === 'pending_approval' && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleCancelPendingQuest(q.id); }}
+                      disabled={processingQuestId === q.id}
+                      className="btn-terracotta text-xs py-1.5 px-3"
+                    >
+                      {processingQuestId === q.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Cancel'}
+                    </button>
+                  )}
+                </>
+              }
             />
-            {q.status === 'pending_approval' && (
-              <div className="paper-card p-4 flex items-center justify-between gap-3">
-                <p className="text-sm text-muted-foreground font-body">
-                  Quest is pending approval. You can cancel while it's still in review.
-                </p>
-                <button
-                  onClick={() => handleCancelPendingQuest(q.id)}
-                  disabled={processingQuestId === q.id}
-                  className="btn-terracotta text-sm py-2 px-4"
-                >
-                  {processingQuestId === q.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Cancel Quest'}
-                </button>
-              </div>
-            )}
           </div>
         ))}
       </div>

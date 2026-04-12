@@ -29,10 +29,12 @@ export default function QuestCard({
   quest,
   linkBase,
   linkTo,
+  extraActions,
 }: {
   quest: Quest;
   linkBase: string;
   linkTo?: string;
+  extraActions?: React.ReactNode;
 }) {
   const navigate = useNavigate();
   const Icon = typeIcons[quest.taskType];
