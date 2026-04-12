@@ -4,7 +4,7 @@ import CampLayout from '@/components/CampLayout';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { DEFAULT_PARTICIPANT_ADDRESS, getAttemptSummary, resolveActorAddress } from '@/lib/quest-arena';
-import { Upload, CheckCircle, Loader2 } from 'lucide-react';
+import { Upload, Loader2 } from 'lucide-react';
 
 export default function SubmitProof() {
   const { id } = useParams();
@@ -15,7 +15,7 @@ export default function SubmitProof() {
   const [file, setFile] = useState<File | null>(null);
   const [textProof, setTextProof] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  
 
   if (!quest) {
     return <CampLayout title="Quest Not Found"><p className="text-muted-foreground font-body">This quest doesn't exist.</p></CampLayout>;
