@@ -25,7 +25,7 @@ export default function ManualOverrideQueue() {
         {!fallbackModeEnabled && (
           <div className="paper-card p-4">
             <p className="text-sm font-body text-muted-foreground">
-              Fallback mode is disabled. This queue is dormant until platform operators turn fallback mode on.
+              Manual review mode is off. Enable it from the admin dashboard to process this queue.
             </p>
           </div>
         )}

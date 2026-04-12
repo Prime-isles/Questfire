@@ -38,10 +38,10 @@ export default function AdminDashboard() {
 
         <div className={`paper-card p-4 ${fallbackModeEnabled ? 'border-terracotta/40 bg-terracotta-light/40' : ''}`}>
           <p className="text-sm font-body text-muted-foreground">
-            Platform fallback mode is <span className="font-heading font-semibold text-foreground">{fallbackModeEnabled ? 'enabled' : 'disabled'}</span>.
+            Manual review is <span className="font-heading font-semibold text-foreground">{fallbackModeEnabled ? 'enabled' : 'disabled'}</span>.
             {fallbackModeEnabled
-              ? ' Clients can review flagged submissions for their own quests while the platform is degraded.'
-              : ' Automated GenLayer verification remains the only review path.'}
+              ? ' Clients can review flagged submissions for their own quests.'
+              : ' Automated verification is the primary review path.'}
           </p>
         </div>
 
