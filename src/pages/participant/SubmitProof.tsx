@@ -15,7 +15,6 @@ export default function SubmitProof() {
   const [url, setUrl] = useState('');
   const [textProof, setTextProof] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  
 
   if (!quest) {
     return <CampLayout title="Quest Not Found"><p className="text-muted-foreground font-body">This quest doesn't exist.</p></CampLayout>;
@@ -45,11 +44,13 @@ export default function SubmitProof() {
     navigate('/participant/dashboard');
   };
 
+  const inputClass = "w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg border-2 border-border bg-cream font-body text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-sage transition-colors text-sm sm:text-base";
+
   return (
     <CampLayout title={`Submit: ${quest.title}`}>
       <div className="max-w-lg mx-auto">
-        <form onSubmit={handleSubmit} className="wood-card p-6 md:p-8 space-y-6">
-          <div className="paper-card p-4">
+        <form onSubmit={handleSubmit} className="wood-card p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
+          <div className="paper-card p-3 sm:p-4 space-y-1">
             <p className="text-sm text-muted-foreground font-body">
               Task Type: <span className="font-heading font-semibold text-foreground capitalize">{quest.taskType}</span>
             </p>
@@ -64,9 +65,6 @@ export default function SubmitProof() {
                 Word Rules: <span className="font-heading font-semibold text-foreground">{quest.textMinimumWords ?? 0}{quest.textMaximumWords ? `-${quest.textMaximumWords}` : '+'} words</span>
               </p>
             )}
-            <p className="text-sm text-muted-foreground font-body">
-              Window: <span className="font-heading font-semibold text-foreground">{new Date(quest.startDate).toLocaleString()} to {new Date(quest.endDate).toLocaleString()}</span>
-            </p>
           </div>
 
           {quest.taskType === 'text' ? (
@@ -78,7 +76,7 @@ export default function SubmitProof() {
                 value={textProof}
                 onChange={(e) => setTextProof(e.target.value)}
                 placeholder="Write your submission here..."
-                className="w-full px-4 py-3 rounded-lg border-2 border-border bg-cream font-body text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-sage transition-colors resize-none"
+                className={`${inputClass} resize-none`}
               />
             </div>
           ) : (
@@ -96,7 +94,7 @@ export default function SubmitProof() {
                       ? 'https://.../image.jpg'
                       : 'https://.../video.mp4'
                 }
-                className="w-full px-4 py-3 rounded-lg border-2 border-border bg-cream font-body text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-sage transition-colors"
+                className={inputClass}
               />
             </div>
           )}
