@@ -42,7 +42,7 @@ export default function ManualOverrideQueue() {
                     From: {s.participantAddress} · {new Date(s.submittedAt).toLocaleDateString()}
                   </p>
                 </div>
-                <span className="text-sm font-heading font-semibold text-terracotta">{s.reward} USDC</span>
+                <span className="text-sm font-heading font-semibold text-terracotta">{s.reward} {s.rewardTokenSymbol}</span>
               </div>
 
               <ValidationPipeline stage={s.validationStage} status={s.status} />

@@ -43,12 +43,12 @@ export default function QuestCard({
   return (
     <button
       onClick={() => navigate(linkTo ?? `${linkBase}/${quest.id}`)}
-      className="wood-card p-5 text-left w-full hover:shadow-xl hover:-translate-y-1 active:translate-y-0 active:scale-[0.99] group"
+      className="wood-card p-4 sm:p-5 text-left w-full hover:shadow-xl hover:-translate-y-1 active:translate-y-0 active:scale-[0.99] group"
     >
       <div className="flex items-start justify-between mb-3">
         <div className="flex items-center gap-2">
-          <div className="p-2 rounded-lg bg-sage-light text-sage">
-            <Icon className="w-4 h-4" />
+          <div className="p-1.5 sm:p-2 rounded-lg bg-sage-light text-sage">
+            <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </div>
           <span className="text-xs font-body font-medium text-muted-foreground uppercase tracking-wide">
             {typeLabels[quest.taskType]}
@@ -68,28 +68,28 @@ export default function QuestCard({
           {statusLabels[quest.status]}
         </span>
       </div>
-      <h3 className="font-heading text-lg font-bold text-foreground mb-2 group-hover:text-sage transition-colors">
+      <h3 className="font-heading text-base sm:text-lg font-bold text-foreground mb-2 group-hover:text-sage transition-colors truncate">
         {quest.title}
       </h3>
-      <p className="text-sm text-muted-foreground font-body line-clamp-2 mb-4">
+      <p className="text-sm text-muted-foreground font-body line-clamp-2 mb-3 sm:mb-4">
         {quest.description}
       </p>
-      <div className="flex items-center gap-4 text-xs text-muted-foreground font-body">
+      <div className="flex items-center gap-3 sm:gap-4 text-xs text-muted-foreground font-body flex-wrap">
         <span className="flex items-center gap-1">
           <Coins className="w-3.5 h-3.5 text-terracotta" />
           {quest.rewardPerSubmission} {quest.rewardTokenSymbol}
         </span>
         <span className="flex items-center gap-1">
           <Users className="w-3.5 h-3.5" />
-          {slotsLeft > 0 ? `${slotsLeft} slots left` : 'Full'}
+          {slotsLeft > 0 ? `${slotsLeft} slots` : 'Full'}
         </span>
         <span className="flex items-center gap-1">
           <Clock className="w-3.5 h-3.5" />
-          {new Date(quest.endDate).toLocaleString()}
+          {new Date(quest.endDate).toLocaleDateString()}
         </span>
       </div>
       {extraActions && (
-        <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border">
+        <div className="flex items-center gap-2 mt-3 sm:mt-4 pt-3 border-t border-border flex-wrap">
           {extraActions}
         </div>
       )}
