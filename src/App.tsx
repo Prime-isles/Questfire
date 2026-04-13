@@ -54,8 +54,8 @@ const App = () => (
                     <Route path="/participant/quest/:id" element={<QuestDetail />} />
                     <Route path="/participant/submit/:id" element={<SubmitProof />} />
                     <Route path="/participant/submissions" element={<MySubmissions />} />
-                    <Route path="/admin" element={<AdminDashboard />} />
-                    <Route path="/admin/queue" element={<ManualOverrideQueue />} />
+                    <Route path="/main/admin" element={<AdminDashboard />} />
+                    <Route path="/main/admin/queue" element={<ManualOverrideQueue />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
                 </BrowserRouter>

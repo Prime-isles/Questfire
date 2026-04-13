@@ -23,7 +23,7 @@ export default function FundBudget() {
     setIsFunding(true);
     try {
       await fundQuest(quest.id);
-      navigate('/client');
+      // Stay on this page - user sees the funded state
     } finally {
       setIsFunding(false);
     }
@@ -32,7 +32,7 @@ export default function FundBudget() {
   return (
     <CampLayout title="Fund Quest Budget">
       <div className="max-w-lg mx-auto">
-        <div className="wood-card p-6 md:p-8 space-y-6">
+        <div className="wood-card p-4 sm:p-6 md:p-8 space-y-6">
           {!quest ? (
             <div className="paper-card p-6 text-center">
               <p className="text-sm text-muted-foreground font-body">No draft quest is waiting for funding.</p>
@@ -64,9 +64,7 @@ export default function FundBudget() {
               <CheckCircle className="w-16 h-16 text-sage mx-auto" />
               <p className="font-heading text-xl font-bold text-foreground">Quest Funded!</p>
               <p className="text-sm text-muted-foreground font-body">
-                {quest.status === 'pending_approval'
-                  ? 'Your quest is awaiting approval and will appear on your dashboard.'
-                  : 'Your quest is funded and listed on your dashboard.'}
+                Your quest is funded and listed on your dashboard.
               </p>
               <button onClick={() => navigate('/client')} className="btn-camp">
                 Back to Dashboard

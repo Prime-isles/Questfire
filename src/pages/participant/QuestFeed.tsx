@@ -2,6 +2,8 @@ import { useState } from 'react';
 import CampLayout from '@/components/CampLayout';
 import QuestCard from '@/components/QuestCard';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
+import { useWallet } from '@/contexts/WalletContext';
+import { DEFAULT_CLIENT_ADDRESS, DEFAULT_PARTICIPANT_ADDRESS, resolveActorAddress } from '@/lib/quest-arena';
 import type { TaskType } from '@/lib/quest-arena';
 import { Search } from 'lucide-react';
 
@@ -16,17 +18,32 @@ const filters: { value: TaskType | 'all'; label: string }[] = [
 export default function QuestFeed() {
   const [filter, setFilter] = useState<TaskType | 'all'>('all');
   const [search, setSearch] = useState('');
-  const { quests: allQuests } = useQuestArena();
+  const { quests: allQuests, submissions } = useQuestArena();
+  const { address } = useWallet();
+  const clientAddress = resolveActorAddress(address, DEFAULT_CLIENT_ADDRESS);
+  const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
 
+  // Show active quests, but also quests where user submitted but hasn't claimed rewards yet
   const quests = allQuests
-    .filter((q) => q.status === 'active')
+    .filter((q) => {
+      if (q.status !== 'active') return false;
+      // Don't show quests created by this client
+      if (q.clientAddress === clientAddress) return false;
+      // Show quest even if user submitted, unless they've claimed their reward
+      const userSubs = submissions.filter(
+        (s) => s.questId === q.id && s.participantAddress === participantAddress
+      );
+      const hasClaimed = userSubs.some((s) => s.status === 'approved' && s.payoutStatus === 'paid');
+      if (hasClaimed) return false;
+      return true;
+    })
     .filter((q) => filter === 'all' || q.taskType === filter)
     .filter((q) => q.title.toLowerCase().includes(search.toLowerCase()));
 
   return (
     <CampLayout title="Discover Quests">
-      <div className="space-y-6">
-        <div className="flex flex-col md:flex-row gap-3">
+      <div className="space-y-4 sm:space-y-6">
+        <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <input
@@ -52,7 +69,7 @@ export default function QuestFeed() {
           </div>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-4">
+        <div className="grid sm:grid-cols-2 gap-4">
           {quests.map((q) => (
             <QuestCard key={q.id} quest={q} linkBase="/participant/quest" />
           ))}

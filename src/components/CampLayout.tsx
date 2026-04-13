@@ -1,22 +1,37 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useWallet } from '@/contexts/WalletContext';
 import { useRole } from '@/contexts/RoleContext';
 import forestBg from '@/assets/forest-bg.jpg';
 import foxMascot from '@/assets/fox-mascot.png';
 import ThemeSwitcher from '@/components/ThemeSwitcher';
-import { Wallet, LogOut, Home, ArrowLeft, LayoutDashboard } from 'lucide-react';
+import { Wallet, LogOut, Home, ArrowLeft, LayoutDashboard, Menu, X } from 'lucide-react';
 
 export default function CampLayout({ children, title }: { children: ReactNode; title?: string }) {
   const { address, isConnected, isConnecting, connect, disconnect } = useWallet();
   const { role, setRole } = useRole();
   const navigate = useNavigate();
   const location = useLocation();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isHome = location.pathname === '/';
   const isParticipantFeed = location.pathname === '/participant';
+  const isClientDashboard = location.pathname === '/client';
+  const isParticipantDashboard = location.pathname === '/participant/dashboard';
 
   const navLabel = isHome ? 'Home' : null;
+
+  const handleBack = () => {
+    if (isClientDashboard || isParticipantDashboard || isParticipantFeed) {
+      navigate('/');
+    } else if (location.pathname.startsWith('/participant/')) {
+      navigate('/participant');
+    } else if (location.pathname.startsWith('/client/')) {
+      navigate('/client');
+    } else {
+      navigate('/');
+    }
+  };
 
   return (
     <div className="min-h-screen forest-bg relative" style={{ backgroundImage: `url(${forestBg})` }}>
@@ -24,29 +39,30 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
       <div className="relative z-10">
         {/* Nav */}
         <nav className="sticky top-0 z-50 backdrop-blur-md bg-cream/80 dark:bg-background/80 border-b-2 border-wood-light shadow-sm">
-          <div className="container mx-auto px-4 py-3 flex items-center justify-between">
-            <div className="flex items-center gap-3">
+          <div className="container mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               {!isHome && (
                 <button
-                  onClick={() => navigate(-1)}
-                  className="p-2 rounded-lg hover:bg-muted transition-colors"
+                  onClick={handleBack}
+                  className="p-1.5 sm:p-2 rounded-lg hover:bg-muted transition-colors flex-shrink-0"
                 >
-                  <ArrowLeft className="w-5 h-5 text-foreground" />
+                  <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5 text-foreground" />
                 </button>
               )}
-              <button onClick={() => { setRole(null); navigate('/'); }} className="flex items-center gap-2">
-                <img src={foxMascot} alt="Questfire" width={36} height={36} className="rounded-full" />
-                <span className="font-heading text-xl font-bold text-foreground">Questfire</span>
+              <button onClick={() => { setRole(null); navigate('/'); }} className="flex items-center gap-2 min-w-0">
+                <img src={foxMascot} alt="Questfire" width={32} height={32} className="rounded-full flex-shrink-0 sm:w-9 sm:h-9" />
+                <span className="font-heading text-lg sm:text-xl font-bold text-foreground hidden sm:block">Questfire</span>
               </button>
               {navLabel && (
-                <span className="badge-wooden text-xs ml-2">{navLabel}</span>
+                <span className="badge-wooden text-xs ml-1 sm:ml-2 hidden sm:inline-flex">{navLabel}</span>
               )}
               {!isHome && role && (
-                <span className="badge-wooden text-xs ml-2 capitalize">{role}</span>
+                <span className="badge-wooden text-xs ml-1 sm:ml-2 capitalize">{role}</span>
               )}
             </div>
-            <div className="flex items-center gap-3">
-              {/* Dashboard button - only on participant discover page */}
+
+            {/* Desktop nav actions */}
+            <div className="hidden md:flex items-center gap-3">
               {isParticipantFeed && (
                 <button
                   onClick={() => navigate('/participant/dashboard')}
@@ -81,14 +97,67 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
                 </button>
               )}
             </div>
+
+            {/* Mobile nav actions */}
+            <div className="flex md:hidden items-center gap-2">
+              <ThemeSwitcher />
+              {isParticipantFeed && (
+                <button
+                  onClick={() => navigate('/participant/dashboard')}
+                  className="p-2 rounded-lg hover:bg-muted transition-colors"
+                >
+                  <LayoutDashboard className="w-4 h-4 text-foreground" />
+                </button>
+              )}
+              <button
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="p-2 rounded-lg hover:bg-muted transition-colors"
+              >
+                {mobileMenuOpen ? <X className="w-5 h-5 text-foreground" /> : <Menu className="w-5 h-5 text-foreground" />}
+              </button>
+            </div>
           </div>
+
+          {/* Mobile menu dropdown */}
+          {mobileMenuOpen && (
+            <div className="md:hidden border-t border-border bg-cream/95 dark:bg-background/95 backdrop-blur-md px-4 py-3 space-y-3 animate-page-in">
+              {isConnected ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-body text-muted-foreground">
+                    {address?.slice(0, 6)}...{address?.slice(-4)}
+                  </span>
+                  <button onClick={() => { disconnect(); setMobileMenuOpen(false); }} className="p-2 rounded-lg hover:bg-muted transition-colors">
+                    <LogOut className="w-4 h-4 text-muted-foreground" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => { connect(); setMobileMenuOpen(false); }}
+                  disabled={isConnecting}
+                  className="btn-camp text-sm py-2 px-4 w-full"
+                >
+                  <Wallet className="w-4 h-4 mr-2" />
+                  {isConnecting ? 'Connecting...' : 'Connect Wallet'}
+                </button>
+              )}
+              {role && (
+                <button
+                  onClick={() => { navigate('/'); setMobileMenuOpen(false); }}
+                  className="flex items-center gap-2 w-full px-3 py-2 rounded-lg hover:bg-muted transition-colors text-sm font-heading font-semibold text-foreground"
+                >
+                  <Home className="w-4 h-4" />
+                  Home
+                </button>
+              )}
+            </div>
+          )}
         </nav>
 
         {/* Content */}
-        <main className="container mx-auto px-4 py-8">
+        <main className="container mx-auto px-3 sm:px-4 py-4 sm:py-8">
           <div className="animate-page-in">
             {title && (
-              <h1 className="text-3xl md:text-4xl font-heading font-bold text-foreground mb-6">
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-heading font-bold text-foreground mb-4 sm:mb-6">
                 {title}
               </h1>
             )}

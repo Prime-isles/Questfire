@@ -81,30 +81,31 @@ function migrateQuest(quest: Quest | Record<string, unknown>) {
 }
 
 function migrateSubmission(submission: Submission | Record<string, unknown>, questsById: Map<string, Quest>) {
-  const quest = questsById.get(String(submission.questId));
-  const reward = Number(submission.reward ?? quest?.rewardPerSubmission ?? 0);
+  const raw = submission as Record<string, unknown>;
+  const quest = questsById.get(String(raw.questId));
+  const reward = Number(raw.reward ?? quest?.rewardPerSubmission ?? 0);
   const rewardTokenDecimals = quest?.rewardTokenDecimals ?? appEnv.arc.usdcDecimals;
-  const legacyType = normalizeTaskType(String(submission.evidenceType ?? submission.proofType ?? quest?.taskType ?? 'text'));
+  const legacyType = normalizeTaskType(String(raw.evidenceType ?? raw.proofType ?? quest?.taskType ?? 'text'));
   const evidence = normalizeSubmissionEvidence(
     legacyType,
-    typeof submission.evidence === 'object' && submission.evidence
-      ? submission.evidence as Submission['evidence']
+    typeof raw.evidence === 'object' && raw.evidence
+      ? raw.evidence as Submission['evidence']
       : {
           type: legacyType,
-          url: typeof submission.proofUrl === 'string' ? submission.proofUrl : undefined,
-          text: typeof submission.proofText === 'string' ? submission.proofText : undefined,
+          url: typeof raw.proofUrl === 'string' ? raw.proofUrl : undefined,
+          text: typeof raw.proofText === 'string' ? raw.proofText : undefined,
         },
   );
 
   return {
-    ...submission,
+    ...raw,
     evidenceType: legacyType,
     evidence,
     reward,
     rewardUnits: String(
-      submission.rewardUnits ?? parseUnits(String(reward), rewardTokenDecimals),
+      raw.rewardUnits ?? parseUnits(String(reward), rewardTokenDecimals),
     ),
-    rewardTokenSymbol: (submission.rewardTokenSymbol ?? quest?.rewardTokenSymbol ?? 'USDC') as Submission['rewardTokenSymbol'],
+    rewardTokenSymbol: (raw.rewardTokenSymbol ?? quest?.rewardTokenSymbol ?? 'USDC') as Submission['rewardTokenSymbol'],
   } as Submission;
 }
 
