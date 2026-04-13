@@ -263,7 +263,17 @@ function normalizeQuestStatus(quest: Quest, submissions: Submission[]) {
     .reduce((sum, submission) => sum + BigInt(submission.rewardUnits), 0n);
   const budgetRemainingUnits = BigInt(quest.totalBudgetUnits) - approvedRewardUnits;
 
+  const questSubs = submissions.filter((s) => s.questId === quest.id);
+  const hasPendingSubmissions = questSubs.some((s) => s.status === 'pending');
+  const allRewardsClaimed = questSubs
+    .filter((s) => s.status === 'approved')
+    .every((s) => s.payoutStatus === 'paid');
+
   if (endAt <= now || participantCount >= quest.maxParticipants || budgetRemainingUnits < BigInt(quest.rewardPerSubmissionUnits)) {
+    // Don't mark as completed if there are pending submissions or unclaimed rewards
+    if (hasPendingSubmissions || (!allRewardsClaimed && questSubs.some((s) => s.status === 'approved'))) {
+      return 'active' as const;
+    }
     return 'completed' as const;
   }
 
