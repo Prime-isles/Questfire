@@ -54,6 +54,34 @@ export interface CompleteClaimPayload {
   arcPayoutTxHash: `0x${string}`;
 }
 
+export interface FundingIntentPayload {
+  intentId: string;
+  targetId: string;
+  targetType: 'quest' | 'campaign' | 'subscription';
+  requesterIdentityId: number;
+  requesterWallet: `0x${string}`;
+  beneficiary: `0x${string}`;
+  sourceChainId: number;
+  destinationChainId: number;
+  tokenIn: `0x${string}`;
+  tokenOut: `0x${string}`;
+  amountIn: string;
+  minAmountOut: string;
+}
+
+export interface PayoutIntentPayload {
+  intentId: string;
+  questId: string;
+  submissionId: string;
+  recipient: `0x${string}`;
+  sourceChainId: number;
+  destinationChainId: number;
+  tokenIn: `0x${string}`;
+  tokenOut: `0x${string}`;
+  amountIn: string;
+  minAmountOut: string;
+}
+
 function getBaseUrl() {
   if (!appEnv.orchestratorUrl) {
     throw new Error('VITE_QUESTFIRE_ORCHESTRATOR_URL is required for hybrid runtime.');
@@ -235,6 +263,30 @@ export async function submitManualDecisionToOrchestrator(payload: ManualDecision
     },
     body: JSON.stringify(payload),
   });
+}
+
+export async function requestFundingIntent(payload: FundingIntentPayload) {
+  return readJson(`${getBaseUrl()}/funding-intents`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function requestPayoutIntent(payload: PayoutIntentPayload) {
+  return readJson(`${getBaseUrl()}/payout-intents`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getPaymentIntent(intentId: string) {
+  return readJson(`${getBaseUrl()}/payment-intents/${intentId}`);
 }
 
 export function applyHybridSnapshot(submission: Submission, snapshot?: HybridSubmissionSnapshot): Submission {

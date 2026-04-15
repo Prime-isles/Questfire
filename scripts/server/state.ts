@@ -1,6 +1,12 @@
 import { neon } from '@neondatabase/serverless';
 import type { Quest } from '../../src/lib/quest-arena.js';
 import { findJobBySubmissionId as findFileJobBySubmissionId, readJobs as readFileJobs, upsertJob as upsertFileJob, writeJobs as writeFileJobs, type HybridVerificationJob } from '../lib/job-store.js';
+import {
+  findPaymentIntentById as findFilePaymentIntentById,
+  readPaymentIntents as readFilePaymentIntents,
+  upsertPaymentIntent as upsertFilePaymentIntent,
+  type PaymentIntentRecord,
+} from '../lib/intent-store.js';
 import { readPublishedQuests as readFilePublishedQuests, updatePublishedQuest as updateFilePublishedQuest, upsertPublishedQuest as upsertFilePublishedQuest } from '../lib/quest-store.js';
 
 const databaseUrl = process.env.DATABASE_URL ?? process.env.QUESTFIRE_DATABASE_URL ?? '';
@@ -43,6 +49,19 @@ async function ensureTables() {
       await sql`
         CREATE INDEX IF NOT EXISTS questfire_verification_jobs_status_updated_idx
         ON questfire_verification_jobs (status, updated_at)
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS questfire_payment_intents (
+          intent_id TEXT PRIMARY KEY,
+          intent_type TEXT NOT NULL,
+          status TEXT NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          payload JSONB NOT NULL
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS questfire_payment_intents_status_updated_idx
+        ON questfire_payment_intents (status, updated_at)
       `;
     })();
   }
@@ -211,4 +230,59 @@ export async function listRequestDrivenJobs(limit: number) {
     LIMIT ${limit}
   `);
   return rows.map((row) => row.payload);
+}
+
+export async function readPaymentIntents() {
+  if (!sql) {
+    return readFilePaymentIntents();
+  }
+
+  await ensureTables();
+  const rows = await readPayloadRows<PaymentIntentRecord>(sql`
+    SELECT payload
+    FROM questfire_payment_intents
+    ORDER BY updated_at ASC
+  `);
+  return rows.map((row) => row.payload);
+}
+
+export async function upsertPaymentIntent(intent: PaymentIntentRecord) {
+  if (!sql) {
+    upsertFilePaymentIntent(intent);
+    return intent;
+  }
+
+  await ensureTables();
+  await sql`
+    INSERT INTO questfire_payment_intents (intent_id, intent_type, status, updated_at, payload)
+    VALUES (
+      ${intent.id},
+      ${intent.intentType},
+      ${intent.status},
+      NOW(),
+      ${JSON.stringify(intent)}::jsonb
+    )
+    ON CONFLICT (intent_id)
+    DO UPDATE SET
+      intent_type = EXCLUDED.intent_type,
+      status = EXCLUDED.status,
+      updated_at = NOW(),
+      payload = EXCLUDED.payload
+  `;
+  return intent;
+}
+
+export async function findPaymentIntentById(intentId: string) {
+  if (!sql) {
+    return findFilePaymentIntentById(intentId);
+  }
+
+  await ensureTables();
+  const rows = await readPayloadRows<PaymentIntentRecord>(sql`
+    SELECT payload
+    FROM questfire_payment_intents
+    WHERE intent_id = ${intentId}
+    LIMIT 1
+  `);
+  return rows[0]?.payload ?? null;
 }

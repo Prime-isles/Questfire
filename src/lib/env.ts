@@ -27,6 +27,7 @@ export const appEnv = {
     usdcDecimals: parseNumber('VITE_ARC_USDC_DECIMALS', 6),
     eurcAddress: getEnv('VITE_ARC_EURC_ADDRESS', '') as `0x${string}` | '',
     eurcDecimals: parseNumber('VITE_ARC_EURC_DECIMALS', 6),
+    registryAddress: getEnv('VITE_ARC_REGISTRY_ADDRESS', '') as `0x${string}` | '',
     escrowAddress: getEnv('VITE_ARC_ESCROW_ADDRESS', '') as `0x${string}` | '',
   },
   genlayer: {

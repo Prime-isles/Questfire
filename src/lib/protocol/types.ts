@@ -79,10 +79,11 @@ export interface ClaimAuthorizationReceipt {
   chainId: number;
   settlementNetwork: 'arc';
   escrowAddress: `0x${string}` | '';
+  questId: string;
+  submissionId: string;
   recipient: `0x${string}`;
   amount: string;
   deadline: string;
-  signature: `0x${string}`;
 }
 
 export interface GenLayerVerificationAdapter {

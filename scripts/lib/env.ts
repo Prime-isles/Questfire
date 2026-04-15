@@ -31,6 +31,7 @@ export const scriptEnv = {
     usdcDecimals: getNumberEnv('VITE_ARC_USDC_DECIMALS', 6),
     eurcAddress: getOptionalEnv('VITE_ARC_EURC_ADDRESS', '') as `0x${string}` | '',
     eurcDecimals: getNumberEnv('VITE_ARC_EURC_DECIMALS', 6),
+    registryAddress: getOptionalEnv('VITE_ARC_REGISTRY_ADDRESS', '') as `0x${string}` | '',
     escrowAddress: getOptionalEnv('VITE_ARC_ESCROW_ADDRESS', '') as `0x${string}` | '',
     deployerPrivateKey: getOptionalEnv('ARC_DEPLOYER_PRIVATE_KEY', '') as `0x${string}` | '',
     operatorPrivateKey: getOptionalEnv('ARC_OPERATOR_PRIVATE_KEY', '') as `0x${string}` | '',
@@ -57,6 +58,7 @@ export function resolveRequiredArcDeploymentEnv() {
     usdcAddress: scriptEnv.arc.usdcAddress || getRequiredEnv('VITE_ARC_USDC_ADDRESS'),
     eurcAddress: scriptEnv.arc.eurcAddress,
     eurcDecimals: scriptEnv.arc.eurcDecimals,
+    registryAddress: scriptEnv.arc.registryAddress as `0x${string}` | '',
     deployerPrivateKey: scriptEnv.arc.deployerPrivateKey || (getRequiredEnv('ARC_DEPLOYER_PRIVATE_KEY') as `0x${string}`),
     operatorPrivateKey: scriptEnv.arc.operatorPrivateKey as `0x${string}` | '',
     payoutSignerPrivateKey: scriptEnv.arc.payoutSignerPrivateKey as `0x${string}` | '',
@@ -90,4 +92,5 @@ export const deploymentPaths = {
   genlayer: path.join(scriptEnv.cwd, 'deployments', `genlayer.${scriptEnv.genlayer.chain}.json`),
   jobs: path.join(scriptEnv.cwd, 'runtime-data', 'hybrid-jobs.json'),
   quests: path.join(scriptEnv.cwd, 'runtime-data', 'published-quests.json'),
+  intents: path.join(scriptEnv.cwd, 'runtime-data', 'payment-intents.json'),
 };

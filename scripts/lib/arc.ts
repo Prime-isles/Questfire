@@ -4,6 +4,7 @@ import solc from 'solc';
 import {
   createPublicClient,
   createWalletClient,
+  encodeFunctionData,
   http,
   type Address,
   type Abi,
@@ -11,38 +12,29 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { arcTestnet, resolveArcFeeParams } from '../../src/lib/protocol/arc-network.js';
-import { buildRewardClaimTypedData } from '../../src/lib/protocol/claim-approval.js';
 import { resolveRequiredArcDeploymentEnv } from './env.js';
 
-export function createArcClients(privateKey: `0x${string}`) {
-  const account = privateKeyToAccount(privateKey);
-  const transport = http(resolveRequiredArcDeploymentEnv().rpcUrl);
+function buildCompilerInput() {
+  const contractsDir = path.join(process.cwd(), 'contracts', 'arc');
+  const registryPath = path.join(contractsDir, 'QuestFireRegistry.sol');
+  const escrowPath = path.join(contractsDir, 'QuestRewardsEscrow.sol');
 
-  const publicClient = createPublicClient({
-    chain: arcTestnet,
-    transport,
-  });
-
-  const walletClient = createWalletClient({
-    account,
-    chain: arcTestnet,
-    transport,
-  });
-
-  return { account, publicClient, walletClient };
-}
-
-export function compileEscrowContract() {
-  const contractPath = path.join(process.cwd(), 'contracts', 'arc', 'QuestRewardsEscrow.sol');
-  const source = fs.readFileSync(contractPath, 'utf8');
-  const input = {
+  return {
     language: 'Solidity',
     sources: {
+      'QuestFireRegistry.sol': {
+        content: fs.readFileSync(registryPath, 'utf8'),
+      },
       'QuestRewardsEscrow.sol': {
-        content: source,
+        content: fs.readFileSync(escrowPath, 'utf8'),
       },
     },
     settings: {
+      optimizer: {
+        enabled: true,
+        runs: 200,
+      },
+      viaIR: true,
       outputSelection: {
         '*': {
           '*': ['abi', 'evm.bytecode'],
@@ -50,9 +42,29 @@ export function compileEscrowContract() {
       },
     },
   };
+}
 
-  const output = JSON.parse(solc.compile(JSON.stringify(input))) as {
-    contracts?: Record<string, Record<string, { abi: unknown; evm: { bytecode: { object: string } } }>>;
+export function createArcClients(privateKey: `0x${string}`) {
+  const account = privateKeyToAccount(privateKey);
+  const transport = http(resolveRequiredArcDeploymentEnv().rpcUrl);
+
+  return {
+    account,
+    publicClient: createPublicClient({
+      chain: arcTestnet,
+      transport,
+    }),
+    walletClient: createWalletClient({
+      account,
+      chain: arcTestnet,
+      transport,
+    }),
+  };
+}
+
+export function compileArcContracts() {
+  const output = JSON.parse(solc.compile(JSON.stringify(buildCompilerInput()))) as {
+    contracts?: Record<string, Record<string, { abi: Abi; evm: { bytecode: { object: string } } }>>;
     errors?: Array<{ severity: string; formattedMessage: string }>;
   };
 
@@ -61,52 +73,104 @@ export function compileEscrowContract() {
     throw new Error(errors.map((error) => error.formattedMessage).join('\n'));
   }
 
-  const contract = output.contracts?.['QuestRewardsEscrow.sol']?.QuestRewardsEscrow;
-  if (!contract) {
-    throw new Error('Failed to compile QuestRewardsEscrow.sol');
+  const registry = output.contracts?.['QuestFireRegistry.sol']?.QuestFireRegistry;
+  const escrow = output.contracts?.['QuestRewardsEscrow.sol']?.QuestRewardsEscrow;
+
+  if (!registry || !escrow) {
+    throw new Error('Failed to compile Arc V2 contracts.');
   }
 
   return {
-    abi: contract.abi as Abi,
-    bytecode: `0x${contract.evm.bytecode.object}` as Hex,
+    registry: {
+      abi: registry.abi,
+      bytecode: `0x${registry.evm.bytecode.object}` as Hex,
+    },
+    escrow: {
+      abi: escrow.abi,
+      bytecode: `0x${escrow.evm.bytecode.object}` as Hex,
+    },
   };
 }
 
-export async function deployEscrowContract() {
+export async function deployArcProtocol() {
   const env = resolveRequiredArcDeploymentEnv();
-  const { abi, bytecode } = compileEscrowContract();
+  const { registry, escrow } = compileArcContracts();
   const { account, publicClient, walletClient } = createArcClients(env.deployerPrivateKey);
   const latestBlock = await publicClient.getBlock();
   const feeConfig = resolveArcFeeParams(latestBlock.baseFeePerGas ?? undefined);
   const whitelistedTokens = [env.usdcAddress, env.eurcAddress].filter(Boolean) as Address[];
-  const payoutSignerAddress = env.payoutSignerAddress
-    || (env.payoutSignerPrivateKey ? privateKeyToAccount(env.payoutSignerPrivateKey).address : undefined)
-    || (env.operatorPrivateKey ? privateKeyToAccount(env.operatorPrivateKey).address : undefined)
-    || account.address;
 
-  const hash = await walletClient.deployContract({
-    abi,
-    bytecode,
-    args: [account.address, env.treasuryAddress, payoutSignerAddress, whitelistedTokens],
+  const registryHash = await walletClient.deployContract({
+    abi: registry.abi,
+    bytecode: registry.bytecode,
+    args: [account.address],
     ...feeConfig,
   });
-
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
-  if (!receipt.contractAddress) {
-    throw new Error(`Arc escrow deployment failed: ${hash}`);
+  const registryReceipt = await publicClient.waitForTransactionReceipt({ hash: registryHash });
+  if (!registryReceipt.contractAddress) {
+    throw new Error(`Arc registry deployment failed: ${registryHash}`);
   }
 
+  const escrowHash = await walletClient.deployContract({
+    abi: escrow.abi,
+    bytecode: escrow.bytecode,
+    args: [account.address, registryReceipt.contractAddress, whitelistedTokens],
+    ...feeConfig,
+  });
+  const escrowReceipt = await publicClient.waitForTransactionReceipt({ hash: escrowHash });
+  if (!escrowReceipt.contractAddress) {
+    throw new Error(`Arc escrow deployment failed: ${escrowHash}`);
+  }
+
+  const setEscrowHash = await walletClient.sendTransaction({
+    to: registryReceipt.contractAddress,
+    data: encodeFunctionData({
+      abi: registry.abi,
+      functionName: 'setEscrow',
+      args: [escrowReceipt.contractAddress],
+    }),
+    ...feeConfig,
+  });
+  await publicClient.waitForTransactionReceipt({ hash: setEscrowHash });
+
+  const setOperatorHash = await walletClient.sendTransaction({
+    to: escrowReceipt.contractAddress,
+    data: encodeFunctionData({
+      abi: escrow.abi,
+      functionName: 'setOperator',
+      args: [account.address, true],
+    }),
+    ...feeConfig,
+  });
+  await publicClient.waitForTransactionReceipt({ hash: setOperatorHash });
+
+  const treasuryAddress = (env.treasuryAddress || account.address) as Address;
+  const setTreasuryHash = await walletClient.sendTransaction({
+    to: escrowReceipt.contractAddress,
+    data: encodeFunctionData({
+      abi: escrow.abi,
+      functionName: 'setTreasury',
+      args: [treasuryAddress, true],
+    }),
+    ...feeConfig,
+  });
+  await publicClient.waitForTransactionReceipt({ hash: setTreasuryHash });
+
   return {
-    hash,
-    contractAddress: receipt.contractAddress,
+    registryAddress: registryReceipt.contractAddress,
+    escrowAddress: escrowReceipt.contractAddress,
+    registryTxHash: registryHash,
+    escrowTxHash: escrowHash,
+    linkTxHash: setEscrowHash,
+    setOperatorTxHash: setOperatorHash,
+    setTreasuryTxHash: setTreasuryHash,
     operatorAddress: account.address,
-    payoutSignerAddress,
-    treasuryAddress: env.treasuryAddress,
+    treasuryAddress,
     usdcAddress: env.usdcAddress,
     eurcAddress: env.eurcAddress,
     supportedTokens: [
       {
-        symbol: 'USDC',
+        symbol: 'USDC' as const,
         address: env.usdcAddress,
         decimals: env.usdcDecimals,
       },
@@ -119,24 +183,43 @@ export async function deployEscrowContract() {
   };
 }
 
-export async function signRewardClaimApproval(params: {
+export async function signRewardClaimApproval(_params?: unknown) {
+    throw new Error('Legacy signed claim approvals are no longer supported by the V2 Arc escrow flow.');
+}
+
+export async function approveRewardClaimOnArc(params: {
   escrowAddress: Address;
-  chainId: number;
-  signerPrivateKey: `0x${string}`;
-  campaignId: string;
-  submissionId: string;
+  questId: Hex;
+  submissionId: Hex;
   recipient: Address;
+  payoutTokenOnArc: Address;
   amount: bigint;
   deadline: bigint;
 }) {
-  const account = privateKeyToAccount(params.signerPrivateKey);
-  const typedData = buildRewardClaimTypedData(params.chainId, params.escrowAddress, {
-    campaignId: params.campaignId,
-    submissionId: params.submissionId,
-    recipient: params.recipient,
-    amount: params.amount,
-    deadline: params.deadline,
+  const env = resolveRequiredArcDeploymentEnv();
+  const operatorKey = env.operatorPrivateKey || env.deployerPrivateKey;
+  const { account, publicClient, walletClient } = createArcClients(operatorKey);
+  const latestBlock = await publicClient.getBlock();
+  const feeConfig = resolveArcFeeParams(latestBlock.baseFeePerGas ?? undefined);
+  const { escrow } = compileArcContracts();
+
+  const hash = await walletClient.writeContract({
+    address: params.escrowAddress,
+    abi: escrow.abi,
+    functionName: 'approveClaim',
+    args: [
+      params.questId,
+      params.submissionId,
+      params.recipient,
+      params.payoutTokenOnArc,
+      params.amount,
+      Number(params.deadline),
+    ],
+    account,
+    chain: arcTestnet,
+    ...feeConfig,
   });
 
-  return account.signTypedData(typedData);
+  await publicClient.waitForTransactionReceipt({ hash });
+  return hash;
 }

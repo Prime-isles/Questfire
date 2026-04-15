@@ -2,21 +2,47 @@ import { keccak256, stringToHex, type Abi } from 'viem';
 
 export const questRewardsEscrowAbi = [
   {
-    type: 'constructor',
+    type: 'function',
+    name: 'fundQuest',
     inputs: [
-      { name: 'initialOperator', type: 'address', internalType: 'address' },
-      { name: 'initialTreasury', type: 'address', internalType: 'address' },
-      { name: 'initialPayoutSigner', type: 'address', internalType: 'address' },
-      { name: 'initialWhitelistedTokens', type: 'address[]', internalType: 'address[]' },
+      { name: 'questId', type: 'bytes32', internalType: 'bytes32' },
+      { name: 'ownerIdentityId', type: 'uint256', internalType: 'uint256' },
+      { name: 'spaceId', type: 'uint256', internalType: 'uint256' },
+      { name: 'campaignId', type: 'bytes32', internalType: 'bytes32' },
+      { name: 'reviewMode', type: 'uint8', internalType: 'enum QuestRewardsEscrow.ReviewMode' },
+      { name: 'token', type: 'address', internalType: 'address' },
+      { name: 'rewardPerCompletion', type: 'uint256', internalType: 'uint256' },
+      { name: 'maxParticipants', type: 'uint256', internalType: 'uint256' },
+      { name: 'budgetAmount', type: 'uint256', internalType: 'uint256' },
+      { name: 'platformFeeAmount', type: 'uint256', internalType: 'uint256' },
+      { name: 'startAt', type: 'uint64', internalType: 'uint64' },
+      { name: 'endAt', type: 'uint64', internalType: 'uint64' },
     ],
+    outputs: [],
     stateMutability: 'nonpayable',
   },
   {
     type: 'function',
-    name: 'fundCampaign',
+    name: 'cancelQuest',
+    inputs: [{ name: 'questId', type: 'bytes32', internalType: 'bytes32' }],
+    outputs: [],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    name: 'releaseReward',
     inputs: [
-      { name: 'campaignId', type: 'bytes32', internalType: 'bytes32' },
-      { name: 'token', type: 'address', internalType: 'address' },
+      { name: 'questId', type: 'bytes32', internalType: 'bytes32' },
+      { name: 'submissionId', type: 'bytes32', internalType: 'bytes32' },
+    ],
+    outputs: [],
+    stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    name: 'increaseQuestBudget',
+    inputs: [
+      { name: 'questId', type: 'bytes32', internalType: 'bytes32' },
       { name: 'budgetAmount', type: 'uint256', internalType: 'uint256' },
       { name: 'platformFeeAmount', type: 'uint256', internalType: 'uint256' },
     ],
@@ -25,74 +51,28 @@ export const questRewardsEscrowAbi = [
   },
   {
     type: 'function',
-    name: 'claimReward',
+    name: 'requestFundingIntent',
     inputs: [
-      { name: 'campaignId', type: 'bytes32', internalType: 'bytes32' },
-      { name: 'submissionId', type: 'bytes32', internalType: 'bytes32' },
-      { name: 'recipient', type: 'address', internalType: 'address' },
-      { name: 'amount', type: 'uint256', internalType: 'uint256' },
-      { name: 'deadline', type: 'uint256', internalType: 'uint256' },
-      { name: 'signature', type: 'bytes', internalType: 'bytes' },
+      { name: 'intentId', type: 'bytes32', internalType: 'bytes32' },
+      { name: 'targetId', type: 'bytes32', internalType: 'bytes32' },
+      { name: 'targetType', type: 'uint8', internalType: 'enum QuestRewardsEscrow.TargetType' },
+      { name: 'requesterIdentityId', type: 'uint256', internalType: 'uint256' },
+      { name: 'sourceChainId', type: 'uint256', internalType: 'uint256' },
+      { name: 'destinationChainId', type: 'uint256', internalType: 'uint256' },
+      { name: 'tokenIn', type: 'address', internalType: 'address' },
+      { name: 'tokenOut', type: 'address', internalType: 'address' },
+      { name: 'amountIn', type: 'uint256', internalType: 'uint256' },
+      { name: 'minAmountOut', type: 'uint256', internalType: 'uint256' },
+      { name: 'beneficiary', type: 'address', internalType: 'address' },
     ],
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    name: 'closeCampaign',
-    inputs: [{ name: 'campaignId', type: 'bytes32', internalType: 'bytes32' }],
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    name: 'cancelCampaign',
-    inputs: [{ name: 'campaignId', type: 'bytes32', internalType: 'bytes32' }],
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    name: 'refundUnusedBudget',
-    inputs: [
-      { name: 'campaignId', type: 'bytes32', internalType: 'bytes32' },
-      { name: 'amount', type: 'uint256', internalType: 'uint256' },
-    ],
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    name: 'collectPlatformFee',
-    inputs: [{ name: 'campaignId', type: 'bytes32', internalType: 'bytes32' }],
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    name: 'availableRewardBalance',
-    inputs: [{ name: 'campaignId', type: 'bytes32', internalType: 'bytes32' }],
-    outputs: [{ name: '', type: 'uint256', internalType: 'uint256' }],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    name: 'setWhitelistedToken',
-    inputs: [
-      { name: 'token', type: 'address', internalType: 'address' },
-      { name: 'allowed', type: 'bool', internalType: 'bool' },
-    ],
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
-    name: 'setPayoutSigner',
-    inputs: [{ name: 'newPayoutSigner', type: 'address', internalType: 'address' }],
     outputs: [],
     stateMutability: 'nonpayable',
   },
 ] as const satisfies Abi;
+
+export function toQuestId(id: string) {
+  return keccak256(stringToHex(id));
+}
 
 export function toCampaignId(id: string) {
   return keccak256(stringToHex(id));

@@ -13,18 +13,22 @@ import {
   type SubmitVerificationPayload,
 } from '../../src/lib/protocol/orchestrator.js';
 import { buildSubmissionIntentTypedData } from '../../src/lib/protocol/submission-intent.js';
+import { toQuestId, toSubmissionId } from '../../src/lib/protocol/arc-escrow.js';
 import { normalizeTaskType, parseSubmissionEvidencePayload, type Quest } from '../../src/lib/quest-arena.js';
 import {
   findJobBySubmissionId,
+  findPaymentIntentById,
   listRequestDrivenJobs,
   readPublishedQuests,
   readQuestJobs,
   upsertJob,
+  upsertPaymentIntent,
   upsertPublishedQuest,
   updatePublishedQuest,
 } from './state.js';
 import { enrichSubmissionPayloadForVerification } from './evidence-enrichment.js';
 import type { HybridVerificationJob } from '../lib/job-store.js';
+import type { FundingIntentRecord, PayoutIntentRecord } from '../lib/intent-store.js';
 
 const questActivationInFlight = new Set<string>();
 const QUEST_APPROVAL_GRACE_PERIOD_MS = 15_000;
@@ -104,6 +108,37 @@ function getNormalizedPath(request: IncomingMessage) {
   return {
     pathname,
     searchParams: url.searchParams,
+  };
+}
+
+function classifyRoute(sourceChainId: number, destinationChainId: number, tokenIn: string, tokenOut: string) {
+  const sameChain = sourceChainId === destinationChainId;
+  const sameToken = tokenIn.toLowerCase() === tokenOut.toLowerCase();
+
+  if (sameChain && sameToken) {
+    return {
+      routeKind: 'direct' as const,
+      routeSummary: 'Direct settlement on Arc without swap or bridge.',
+    };
+  }
+
+  if (sameChain && !sameToken) {
+    return {
+      routeKind: 'swap' as const,
+      routeSummary: 'Swap on Arc before settlement.',
+    };
+  }
+
+  if (!sameChain && sameToken) {
+    return {
+      routeKind: 'bridge' as const,
+      routeSummary: 'Bridge between chains without token conversion.',
+    };
+  }
+
+  return {
+    routeKind: 'swap-bridge' as const,
+    routeSummary: 'Swap and bridge route coordinated by the QuestFire orchestrator.',
   };
 }
 
@@ -661,15 +696,14 @@ async function handleAuthorizeClaim(request: IncomingMessage, response: ServerRe
   }
 
   const signerEnv = resolveRequiredPayoutSignerEnv();
-  const { signRewardClaimApproval } = await loadArcRuntime();
+  const { approveRewardClaimOnArc } = await loadArcRuntime();
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 30 * 60);
-  const signature = await signRewardClaimApproval({
+  const approvalTxHash = await approveRewardClaimOnArc({
     escrowAddress: job.arcEscrowAddress,
-    chainId: signerEnv.chainId,
-    signerPrivateKey: signerEnv.privateKey,
-    campaignId: job.campaignId,
-    submissionId: job.submissionId,
+    questId: toQuestId(job.questId),
+    submissionId: toSubmissionId(job.submissionId),
     recipient: job.recipientAddress as Address,
+    payoutTokenOnArc: job.rewardTokenAddress as Address,
     amount: BigInt(job.rewardAmountUnits),
     deadline,
   });
@@ -678,10 +712,12 @@ async function handleAuthorizeClaim(request: IncomingMessage, response: ServerRe
     chainId: signerEnv.chainId,
     settlementNetwork: 'arc',
     escrowAddress: job.arcEscrowAddress,
+    questId: job.questId,
+    submissionId: job.submissionId,
     recipient: job.recipientAddress,
     amount: job.rewardAmountUnits,
     deadline: deadline.toString(),
-    signature,
+    approvalTxHash,
   });
 }
 
@@ -712,6 +748,123 @@ async function handleCompleteClaim(request: IncomingMessage, response: ServerRes
     arcPayoutTxHash: updatedJob.arcPayoutTxHash,
     updatedAt: updatedJob.updatedAt,
   });
+}
+
+async function handleCreateFundingIntent(request: IncomingMessage, response: ServerResponse) {
+  const payload = await readBody<{
+    intentId: string;
+    targetId: string;
+    targetType: 'quest' | 'campaign' | 'subscription';
+    requesterIdentityId: number;
+    requesterWallet: `0x${string}`;
+    beneficiary: `0x${string}`;
+    sourceChainId: number;
+    destinationChainId: number;
+    tokenIn: `0x${string}`;
+    tokenOut: `0x${string}`;
+    amountIn: string;
+    minAmountOut: string;
+  }>(request);
+
+  const now = new Date().toISOString();
+  const route = classifyRoute(payload.sourceChainId, payload.destinationChainId, payload.tokenIn, payload.tokenOut);
+  const intent: FundingIntentRecord = {
+    id: payload.intentId,
+    intentType: 'funding',
+    targetId: payload.targetId,
+    targetType: payload.targetType,
+    requesterIdentityId: payload.requesterIdentityId,
+    requesterWallet: payload.requesterWallet,
+    beneficiary: payload.beneficiary,
+    sourceChainId: payload.sourceChainId,
+    destinationChainId: payload.destinationChainId,
+    tokenIn: payload.tokenIn,
+    tokenOut: payload.tokenOut,
+    amountIn: payload.amountIn,
+    minAmountOut: payload.minAmountOut,
+    routeKind: route.routeKind,
+    routeSummary: route.routeSummary,
+    status: 'quoted',
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await upsertPaymentIntent(intent);
+  respondJson(response, 200, intent);
+}
+
+async function handleCreatePayoutIntent(request: IncomingMessage, response: ServerResponse) {
+  const payload = await readBody<{
+    intentId: string;
+    questId: string;
+    submissionId: string;
+    recipient: `0x${string}`;
+    sourceChainId: number;
+    destinationChainId: number;
+    tokenIn: `0x${string}`;
+    tokenOut: `0x${string}`;
+    amountIn: string;
+    minAmountOut: string;
+  }>(request);
+
+  const now = new Date().toISOString();
+  const route = classifyRoute(payload.sourceChainId, payload.destinationChainId, payload.tokenIn, payload.tokenOut);
+  const intent: PayoutIntentRecord = {
+    id: payload.intentId,
+    intentType: 'payout',
+    questId: payload.questId,
+    submissionId: payload.submissionId,
+    recipient: payload.recipient,
+    sourceChainId: payload.sourceChainId,
+    destinationChainId: payload.destinationChainId,
+    tokenIn: payload.tokenIn,
+    tokenOut: payload.tokenOut,
+    amountIn: payload.amountIn,
+    minAmountOut: payload.minAmountOut,
+    routeKind: route.routeKind,
+    routeSummary: route.routeSummary,
+    status: 'quoted',
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await upsertPaymentIntent(intent);
+  respondJson(response, 200, intent);
+}
+
+async function handleGetPaymentIntent(response: ServerResponse, intentId: string) {
+  const intent = await findPaymentIntentById(intentId);
+  if (!intent) {
+    throw new Error(`Payment intent not found for ${intentId}`);
+  }
+
+  respondJson(response, 200, intent);
+}
+
+async function handleFinalizePaymentIntent(request: IncomingMessage, response: ServerResponse, intentId: string) {
+  const intent = await findPaymentIntentById(intentId);
+  if (!intent) {
+    throw new Error(`Payment intent not found for ${intentId}`);
+  }
+
+  const payload = await readBody<{
+    status: 'executing' | 'completed' | 'failed' | 'cancelled';
+    amountOut?: string;
+    orchestratorTxHash?: `0x${string}`;
+    failureReason?: string;
+  }>(request);
+
+  const next = {
+    ...intent,
+    status: payload.status,
+    amountOut: payload.amountOut ?? intent.amountOut,
+    orchestratorTxHash: payload.orchestratorTxHash ?? intent.orchestratorTxHash,
+    failureReason: payload.failureReason,
+    updatedAt: new Date().toISOString(),
+  };
+
+  await upsertPaymentIntent(next);
+  respondJson(response, 200, next);
 }
 
 async function handleSubmissionStatus(request: IncomingMessage, response: ServerResponse, searchParams: URLSearchParams) {
@@ -808,6 +961,29 @@ export async function handleHttpRequest(request: IncomingMessage, response: Serv
     if (request.method === 'POST' && pathname === '/claims/complete') {
       await handleCompleteClaim(request, response);
       return;
+    }
+
+    if (request.method === 'POST' && pathname === '/funding-intents') {
+      await handleCreateFundingIntent(request, response);
+      return;
+    }
+
+    if (request.method === 'POST' && pathname === '/payout-intents') {
+      await handleCreatePayoutIntent(request, response);
+      return;
+    }
+
+    if (pathname.startsWith('/payment-intents/')) {
+      const intentId = pathname.slice('/payment-intents/'.length);
+      if (request.method === 'GET') {
+        await handleGetPaymentIntent(response, intentId);
+        return;
+      }
+
+      if (request.method === 'POST') {
+        await handleFinalizePaymentIntent(request, response, intentId);
+        return;
+      }
     }
 
     respondError(response, 404, 'Not found');

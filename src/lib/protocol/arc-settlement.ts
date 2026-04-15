@@ -19,7 +19,7 @@ import {
   type Address,
 } from 'viem';
 import { arcTestnet, resolveArcFeeParams } from './arc-network.js';
-import { questRewardsEscrowAbi, toCampaignId, toSubmissionId } from './arc-escrow.js';
+import { questRewardsEscrowAbi, toCampaignId, toQuestId, toSubmissionId } from './arc-escrow.js';
 import {
   authorizeRewardClaim,
   cancelQuestInOrchestrator,
@@ -193,8 +193,21 @@ export function createHybridArcSettlementAdapter(): ArcSettlementAdapter {
       const txHash = await walletClient.writeContract({
         address: appEnv.arc.escrowAddress,
         abi: questRewardsEscrowAbi,
-        functionName: 'fundCampaign',
-        args: [toCampaignId(quest.id), quest.rewardTokenAddress, budgetAmount, platformFeeAmount],
+        functionName: 'fundQuest',
+        args: [
+          toQuestId(quest.id),
+          0n,
+          0n,
+          toCampaignId(''),
+          0,
+          quest.rewardTokenAddress,
+          BigInt(quest.rewardPerSubmissionUnits),
+          BigInt(quest.maxParticipants),
+          budgetAmount,
+          platformFeeAmount,
+          BigInt(Math.floor(new Date(quest.startDate).getTime() / 1000)),
+          BigInt(Math.floor(new Date(quest.endDate).getTime() / 1000)),
+        ],
         account,
         chain: arcTestnet,
         ...feeConfig,
@@ -228,8 +241,8 @@ export function createHybridArcSettlementAdapter(): ArcSettlementAdapter {
       const txHash = await walletClient.writeContract({
         address: appEnv.arc.escrowAddress,
         abi: questRewardsEscrowAbi,
-        functionName: 'cancelCampaign',
-        args: [toCampaignId(quest.id)],
+        functionName: 'cancelQuest',
+        args: [toQuestId(quest.id)],
         account,
         chain: arcTestnet,
         ...feeConfig,
@@ -248,7 +261,7 @@ export function createHybridArcSettlementAdapter(): ArcSettlementAdapter {
         escrowAddress: appEnv.arc.escrowAddress,
       };
     },
-    async claimApprovedSubmission(_quest: Quest, submission: Submission): Promise<ArcPayoutReceipt> {
+    async claimApprovedSubmission(quest: Quest, submission: Submission): Promise<ArcPayoutReceipt> {
       if (!appEnv.arc.escrowAddress) {
         throw new Error('VITE_ARC_ESCROW_ADDRESS is required for hybrid Arc claims.');
       }
@@ -267,14 +280,10 @@ export function createHybridArcSettlementAdapter(): ArcSettlementAdapter {
       const txHash = await walletClient.writeContract({
         address: authorization.escrowAddress as Address,
         abi: questRewardsEscrowAbi,
-        functionName: 'claimReward',
+        functionName: 'releaseReward',
         args: [
-          toCampaignId(submission.questId),
+          toQuestId(quest.id),
           toSubmissionId(submission.id),
-          authorization.recipient,
-          BigInt(authorization.amount),
-          BigInt(authorization.deadline),
-          authorization.signature,
         ],
         account,
         chain: arcTestnet,

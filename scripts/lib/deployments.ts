@@ -8,6 +8,7 @@ const ZERO_HASH = '0x00000000000000000000000000000000000000000000000000000000000
 
 export interface ArcDeploymentRecord {
   chainId: number;
+  registryAddress: `0x${string}`;
   escrowAddress: `0x${string}`;
   usdcAddress: `0x${string}`;
   eurcAddress?: `0x${string}` | '';
@@ -70,6 +71,7 @@ export function readArcDeployment(): ArcDeploymentRecord | null {
 
   return {
     chainId: scriptEnv.arc.chainId,
+    registryAddress: scriptEnv.arc.registryAddress || ZERO_ADDRESS,
     escrowAddress: scriptEnv.arc.escrowAddress,
     usdcAddress: scriptEnv.arc.usdcAddress,
     eurcAddress: scriptEnv.arc.eurcAddress,
