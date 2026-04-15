@@ -1,33 +1,30 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import CampLayout from '@/components/CampLayout';
 import QuestCard from '@/components/QuestCard';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { DEFAULT_CLIENT_ADDRESS, DEFAULT_PARTICIPANT_ADDRESS, resolveActorAddress } from '@/lib/quest-arena';
-import type { TaskType } from '@/lib/quest-arena';
-import { Search } from 'lucide-react';
+import { QUEST_TRACKS, type QuestTrack } from '@/lib/types/platform';
+import { Search, ChevronLeft, ChevronRight, Wallet } from 'lucide-react';
 
-const filters: { value: TaskType | 'all'; label: string }[] = [
+const filters: { value: QuestTrack | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'image', label: 'Image' },
-  { value: 'video', label: 'Video' },
-  { value: 'url', label: 'URL' },
-  { value: 'text', label: 'Text' },
+  ...QUEST_TRACKS.map((t) => ({ value: t, label: t })),
 ];
 
 export default function QuestFeed() {
-  const [filter, setFilter] = useState<TaskType | 'all'>('all');
+  const [filter, setFilter] = useState<QuestTrack | 'all'>('all');
   const [search, setSearch] = useState('');
   const { quests: allQuests, submissions } = useQuestArena();
-  const { address } = useWallet();
+  const { address, isConnected, connect, isConnecting } = useWallet();
   const clientAddress = resolveActorAddress(address, DEFAULT_CLIENT_ADDRESS);
   const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
+  const sponsoredScrollRef = useRef<HTMLDivElement>(null);
 
-  // Show active quests, but also quests where user submitted but hasn't claimed rewards yet
+  // FCFS: quests are active until budget exhausted or deadline reached
   const quests = allQuests
     .filter((q) => {
       if (q.status !== 'active') return false;
-      // Don't show quests created by this client
       if (q.clientAddress === clientAddress) return false;
       // Show quest even if user submitted, unless they've claimed their reward
       const userSubs = submissions.filter(
@@ -37,12 +34,67 @@ export default function QuestFeed() {
       if (hasClaimed) return false;
       return true;
     })
-    .filter((q) => filter === 'all' || q.taskType === filter)
+    .filter((q) => filter === 'all' || true) // Track filter — placeholder until quest has track field
     .filter((q) => q.title.toLowerCase().includes(search.toLowerCase()));
+
+  // Sponsored/Featured quests (simulated — would be from pro spaces)
+  const sponsoredQuests = quests.slice(0, 4);
+  const regularQuests = quests;
+
+  const scrollSponsored = (dir: 'left' | 'right') => {
+    sponsoredScrollRef.current?.scrollBy({ left: dir === 'left' ? -300 : 300, behavior: 'smooth' });
+  };
+
+  // Require wallet connection
+  if (!isConnected) {
+    return (
+      <CampLayout title="Discover Quests">
+        <div className="max-w-md mx-auto paper-card p-8 text-center space-y-4">
+          <Wallet className="w-12 h-12 text-sage mx-auto" />
+          <h2 className="font-heading text-xl font-bold text-foreground">Connect Your Wallet</h2>
+          <p className="text-sm text-muted-foreground font-body">Connect your wallet to discover and participate in quests.</p>
+          <button onClick={connect} disabled={isConnecting} className="btn-camp">
+            <Wallet className="w-4 h-4 mr-2" />
+            {isConnecting ? 'Connecting...' : 'Connect Wallet'}
+          </button>
+        </div>
+      </CampLayout>
+    );
+  }
 
   return (
     <CampLayout title="Discover Quests">
       <div className="space-y-4 sm:space-y-6">
+        {/* Sponsored/Featured Section */}
+        {sponsoredQuests.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-base sm:text-lg font-heading font-bold text-foreground">Featured Campaigns</h2>
+              <div className="flex gap-1">
+                <button onClick={() => scrollSponsored('left')} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
+                  <ChevronLeft className="w-4 h-4 text-muted-foreground" />
+                </button>
+                <button onClick={() => scrollSponsored('right')} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
+                  <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                </button>
+              </div>
+            </div>
+            <div
+              ref={sponsoredScrollRef}
+              className="flex gap-4 overflow-x-auto scrollbar-hide pb-2 -mx-1 px-1"
+              style={{ scrollSnapType: 'x mandatory' }}
+            >
+              {sponsoredQuests.map((q) => (
+                <div key={q.id} className="flex-shrink-0 w-72 sm:w-80" style={{ scrollSnapAlign: 'start' }}>
+                  <QuestCard quest={q} linkBase="/participant/quest" />
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-border mt-4" />
+          </div>
+        )}
+
+        {/* Search and Filters */}
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -54,28 +106,30 @@ export default function QuestFeed() {
               className="w-full pl-10 pr-4 py-2.5 rounded-lg border-2 border-border bg-cream font-body text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-sage transition-colors"
             />
           </div>
-          <div className="flex gap-2 flex-wrap">
-            {filters.map((f) => (
-              <button
-                key={f.value}
-                onClick={() => setFilter(f.value)}
-                className={`px-3 py-2 rounded-lg text-sm font-body transition-colors ${
-                  filter === f.value ? 'bg-sage text-primary-foreground font-semibold' : 'bg-cream border border-border text-muted-foreground hover:border-sage'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+        </div>
+
+        {/* Track Filters */}
+        <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
+          {filters.slice(0, 12).map((f) => (
+            <button
+              key={f.value}
+              onClick={() => setFilter(f.value)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-body whitespace-nowrap transition-colors ${
+                filter === f.value ? 'bg-sage text-primary-foreground font-semibold' : 'bg-cream border border-border text-muted-foreground hover:border-sage'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4">
-          {quests.map((q) => (
+          {regularQuests.map((q) => (
             <QuestCard key={q.id} quest={q} linkBase="/participant/quest" />
           ))}
         </div>
 
-        {quests.length === 0 && (
+        {regularQuests.length === 0 && (
           <div className="paper-card p-10 text-center">
             <p className="text-muted-foreground font-body">No quests found. Try adjusting your filters.</p>
           </div>

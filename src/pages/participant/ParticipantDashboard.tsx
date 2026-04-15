@@ -5,12 +5,12 @@ import StatCard from '@/components/StatCard';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { DEFAULT_PARTICIPANT_ADDRESS, resolveActorAddress } from '@/lib/quest-arena';
-import { Coins, CheckCircle, Clock, FileText, ArrowRight, Trophy, TrendingUp, Loader2 } from 'lucide-react';
+import { Coins, CheckCircle, Clock, FileText, ArrowRight, Trophy, TrendingUp, Loader2, Wallet } from 'lucide-react';
 
 export default function ParticipantDashboard() {
   const navigate = useNavigate();
   const { submissions, claimSubmissionReward } = useQuestArena();
-  const { address } = useWallet();
+  const { address, isConnected, connect, isConnecting } = useWallet();
   const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
   const mySubs = submissions.filter((s) => s.participantAddress === participantAddress);
   const [claimingId, setClaimingId] = useState<string | null>(null);
@@ -27,7 +27,6 @@ export default function ParticipantDashboard() {
     ? Math.round((mySubs.filter(s => s.status === 'approved').length / totalSubmissions) * 100)
     : 0;
 
-  // Recent quests: rejected subs + claimed (paid) approved subs
   const recentQuestSubs = mySubs.filter((s) =>
     s.status === 'rejected' || (s.status === 'approved' && s.payoutStatus === 'paid')
   ).sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
@@ -36,14 +35,27 @@ export default function ParticipantDashboard() {
 
   const totalEarningsLabel = approvedTokens.length === 1
     ? `${totalEarnings} ${approvedTokens[0]}`
-    : approvedTokens.length > 1
-      ? 'Mixed'
-      : '0';
+    : approvedTokens.length > 1 ? 'Mixed' : '0';
+
+  if (!isConnected) {
+    return (
+      <CampLayout title="My Dashboard">
+        <div className="max-w-md mx-auto paper-card p-8 text-center space-y-4">
+          <Wallet className="w-12 h-12 text-sage mx-auto" />
+          <h2 className="font-heading text-xl font-bold text-foreground">Connect Your Wallet</h2>
+          <p className="text-sm text-muted-foreground font-body">Connect your wallet to view your dashboard.</p>
+          <button onClick={connect} disabled={isConnecting} className="btn-camp">
+            <Wallet className="w-4 h-4 mr-2" />
+            {isConnecting ? 'Connecting...' : 'Connect Wallet'}
+          </button>
+        </div>
+      </CampLayout>
+    );
+  }
 
   return (
     <CampLayout title="My Dashboard">
       <div className="space-y-4 sm:space-y-6 max-w-4xl mx-auto">
-        {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
           <StatCard label="Total Earnings" value={totalEarningsLabel} icon={<Coins className="w-5 h-5" />} accent="terracotta" />
           <StatCard label="Completed" value={questsCompleted} icon={<Trophy className="w-5 h-5" />} accent="sage" />
@@ -51,7 +63,6 @@ export default function ParticipantDashboard() {
           <StatCard label="Approval Rate" value={`${approvalRate}%`} icon={<TrendingUp className="w-5 h-5" />} accent="pink" />
         </div>
 
-        {/* Quick Actions */}
         <div className="grid sm:grid-cols-2 gap-3 sm:gap-4">
           <button
             onClick={() => navigate('/participant')}
@@ -89,7 +100,6 @@ export default function ParticipantDashboard() {
           </button>
         </div>
 
-        {/* Recent Quest History */}
         <div>
           <h2 className="text-lg sm:text-xl font-heading font-bold text-foreground mb-4">Recent Quests</h2>
           <div className="space-y-3">
@@ -101,21 +111,15 @@ export default function ParticipantDashboard() {
               >
                 <div className="min-w-0 mr-3">
                   <p className="font-heading font-semibold text-foreground text-sm sm:text-base truncate">{s.questTitle}</p>
-                  <p className="text-xs text-muted-foreground font-body">
-                    {new Date(s.submittedAt).toLocaleDateString()}
-                  </p>
+                  <p className="text-xs text-muted-foreground font-body">{new Date(s.submittedAt).toLocaleDateString()}</p>
                 </div>
                 <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
                   {s.status === 'approved' && (
                     <span className="text-xs sm:text-sm font-heading font-bold text-sage">+{s.reward} {s.rewardTokenSymbol}</span>
                   )}
-                  <span
-                    className={`text-xs font-heading font-semibold px-2 py-1 rounded-md capitalize ${
-                      s.status === 'approved'
-                        ? 'bg-sage-light text-sage'
-                        : 'bg-terracotta-light text-terracotta'
-                    }`}
-                  >
+                  <span className={`text-xs font-heading font-semibold px-2 py-1 rounded-md capitalize ${
+                    s.status === 'approved' ? 'bg-sage-light text-sage' : 'bg-terracotta-light text-terracotta'
+                  }`}>
                     {s.status === 'approved' ? 'Completed' : 'Failed'}
                   </span>
                 </div>
@@ -123,28 +127,20 @@ export default function ParticipantDashboard() {
             ))}
 
             {recentQuestSubs.length > 5 && !showAllRecent && (
-              <button
-                onClick={() => setShowAllRecent(true)}
-                className="btn-camp w-full text-sm py-2"
-              >
+              <button onClick={() => setShowAllRecent(true)} className="btn-camp w-full text-sm py-2">
                 See All ({recentQuestSubs.length} quests)
               </button>
             )}
 
             {showAllRecent && recentQuestSubs.length > 5 && (
-              <button
-                onClick={() => setShowAllRecent(false)}
-                className="text-sm text-muted-foreground font-body hover:text-foreground transition-colors w-full text-center py-2"
-              >
+              <button onClick={() => setShowAllRecent(false)} className="text-sm text-muted-foreground font-body hover:text-foreground transition-colors w-full text-center py-2">
                 Show Less
               </button>
             )}
 
             {recentQuestSubs.length === 0 && (
               <div className="paper-card p-8 sm:p-10 text-center">
-                <p className="text-muted-foreground font-body">
-                  No completed quests yet. Start completing quests to see your history here!
-                </p>
+                <p className="text-muted-foreground font-body">No completed quests yet. Start completing quests to see your history here!</p>
               </div>
             )}
           </div>

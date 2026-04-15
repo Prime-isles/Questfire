@@ -1,3 +1,34 @@
 use pnpm not npm 
 use the genlayer docs as the source of truth for everything genlayer 
 use arc network docs as the source of truth for everything arc https://docs.arc.network/arc/concepts/welcome-to-arc
+
+## QuestFire V2 Roadmap
+
+### Current (V2 Core)
+- Identity system: on-chain identity via registry contract (name, bio, image)
+- Spaces: organization-level sub-dashboards tied to identities (free/pro plans)
+- Campaign mode: long-running multi-quest programs under pro spaces
+- Sub-quests: tasks tied to a parent quest with completion conditions
+- Track-based filtering: DeFi, NFT, GameFi, Web3, etc.
+- Review methods: manual, automated (intelligent contract), or both
+- FCFS quest completion: quests stay active until budget exhausted or deadline
+- Admin controls: whitelist-only, quest termination, fee withdrawal
+- Wallet-gated access for client dashboard and participant pages
+
+### Contracts (V2)
+- **Escrow**: multi-stablecoin vault, separate fee/reward sections, subscription fees, refund logic, contract-to-contract interactions
+- **Registry**: identity CRUD, space management (up to 100 spaces/wallet), admin blacklisting, space deletion
+- **Intelligent Contract**: AI-powered evaluator for automated review, handles image/URL/text evidence types
+
+### Planned (V2.2)
+- Cross-chain escrow via Arc App Kit (fund from any chain, auto-bridge to Arc)
+- Multi-reward selection: participants choose their preferred stablecoin at claim time
+- Cross-chain reward claiming: claim rewards on any chain, auto-bridge from Arc
+- Orchestrator backend services for bridging and conversion
+
+### UI Notes
+- Video task type removed (focus on image, URL, text)
+- Admin page hidden from landing, accessible via /main/admin
+- Client dashboard shows only active quests, past quests on separate page
+- Space dashboard mirrors client dashboard with member management
+- Campaign quests inherit budget from campaign, no individual token selection
