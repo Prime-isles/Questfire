@@ -2,10 +2,12 @@ import { type ReactNode, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useWallet } from '@/contexts/WalletContext';
 import { useRole } from '@/contexts/RoleContext';
+import WalletDropdown from '@/components/WalletDropdown';
+import ProfileModal from '@/components/ProfileModal';
 import forestBg from '@/assets/forest-bg.jpg';
 import foxMascot from '@/assets/fox-mascot.png';
 import ThemeSwitcher from '@/components/ThemeSwitcher';
-import { Wallet, LogOut, Home, ArrowLeft, LayoutDashboard, Menu, X } from 'lucide-react';
+import { Wallet, Home, ArrowLeft, LayoutDashboard, Menu, X, Copy, LogOut, User, Check } from 'lucide-react';
 
 export default function CampLayout({ children, title }: { children: ReactNode; title?: string }) {
   const { address, isConnected, isConnecting, connect, disconnect } = useWallet();
@@ -13,6 +15,8 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const isHome = location.pathname === '/';
   const isParticipantFeed = location.pathname === '/participant';
@@ -24,12 +28,22 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
   const handleBack = () => {
     if (isClientDashboard || isParticipantDashboard || isParticipantFeed) {
       navigate('/');
+    } else if (location.pathname === '/participant/submissions') {
+      navigate('/participant/dashboard');
     } else if (location.pathname.startsWith('/participant/')) {
       navigate('/participant');
     } else if (location.pathname.startsWith('/client/')) {
       navigate('/client');
     } else {
       navigate('/');
+    }
+  };
+
+  const copyAddress = () => {
+    if (address) {
+      navigator.clipboard.writeText(address);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
     }
   };
 
@@ -82,14 +96,7 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
               )}
               <ThemeSwitcher />
               {isConnected ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-body text-muted-foreground">
-                    {address?.slice(0, 6)}...{address?.slice(-4)}
-                  </span>
-                  <button onClick={disconnect} className="p-2 rounded-lg hover:bg-muted transition-colors">
-                    <LogOut className="w-4 h-4 text-muted-foreground" />
-                  </button>
-                </div>
+                <WalletDropdown onProfileClick={() => setProfileOpen(true)} />
               ) : (
                 <button onClick={connect} disabled={isConnecting} className="btn-camp text-sm py-2 px-4">
                   <Wallet className="w-4 h-4 mr-2" />
@@ -120,16 +127,37 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
 
           {/* Mobile menu dropdown */}
           {mobileMenuOpen && (
-            <div className="md:hidden border-t border-border bg-cream/95 dark:bg-background/95 backdrop-blur-md px-4 py-3 space-y-3 animate-page-in">
+            <div className="md:hidden border-t border-border bg-cream/95 dark:bg-background/95 backdrop-blur-md px-4 py-3 space-y-2 animate-page-in">
               {isConnected ? (
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-body text-muted-foreground">
-                    {address?.slice(0, 6)}...{address?.slice(-4)}
-                  </span>
-                  <button onClick={() => { disconnect(); setMobileMenuOpen(false); }} className="p-2 rounded-lg hover:bg-muted transition-colors">
-                    <LogOut className="w-4 h-4 text-muted-foreground" />
+                <>
+                  <div className="flex items-center justify-between px-1 py-1">
+                    <span className="text-sm font-body text-muted-foreground">
+                      {address?.slice(0, 6)}...{address?.slice(-4)}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => { setProfileOpen(true); setMobileMenuOpen(false); }}
+                    className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg hover:bg-muted transition-colors text-sm font-body text-foreground"
+                  >
+                    <User className="w-4 h-4 text-muted-foreground" />
+                    Profile
                   </button>
-                </div>
+                  <button
+                    onClick={() => { copyAddress(); }}
+                    className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg hover:bg-muted transition-colors text-sm font-body text-foreground"
+                  >
+                    {copied ? <Check className="w-4 h-4 text-sage" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
+                    {copied ? 'Copied!' : 'Copy Address'}
+                  </button>
+                  <div className="border-t border-border my-1" />
+                  <button
+                    onClick={() => { disconnect(); setMobileMenuOpen(false); }}
+                    className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg hover:bg-muted transition-colors text-sm font-body text-terracotta"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Disconnect
+                  </button>
+                </>
               ) : (
                 <button
                   onClick={() => { connect(); setMobileMenuOpen(false); }}
@@ -165,6 +193,14 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
           </div>
         </main>
       </div>
+
+      {/* Profile Modal */}
+      <ProfileModal
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        identity={null}
+        onSave={() => {}}
+      />
     </div>
   );
 }

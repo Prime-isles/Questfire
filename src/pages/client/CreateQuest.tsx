@@ -3,13 +3,21 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
-import { DEFAULT_CLIENT_ADDRESS, resolveActorAddress, type StableTokenSymbol, type TaskType } from '@/lib/quest-arena';
+import { DEFAULT_CLIENT_ADDRESS, resolveActorAddress, type StableTokenSymbol } from '@/lib/quest-arena';
 import { getSupportedStableTokens } from '@/lib/protocol/stable-tokens';
-import { PlusCircle, X, Layers } from 'lucide-react';
+import { QUEST_TRACKS, type QuestTrack, type ReviewMethod } from '@/lib/types/platform';
+import { PlusCircle, X } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+
+type TaskType = 'image' | 'url' | 'text';
 
 const taskTypes: { value: TaskType; label: string }[] = [
   { value: 'image', label: 'Image' },
-  { value: 'video', label: 'Video' },
   { value: 'url', label: 'URL' },
   { value: 'text', label: 'Text' },
 ];
@@ -49,23 +57,24 @@ export default function CreateQuest() {
   const [endDate, setEndDate] = useState('');
   const [totalBudget, setTotalBudget] = useState('2500');
 
-  // Group quest state
-  const [isGroupQuest, setIsGroupQuest] = useState(false);
-  const [groupName, setGroupName] = useState('');
+  // V2 fields
+  const [track, setTrack] = useState<QuestTrack | ''>('');
+  const [reviewMethod, setReviewMethod] = useState<ReviewMethod>('manual');
   const [subTasks, setSubTasks] = useState<SubTask[]>([]);
+  const [condition, setCondition] = useState<'complete_all' | 'complete_n'>('complete_all');
+  const [conditionN, setConditionN] = useState('1');
+  const [trackPickerOpen, setTrackPickerOpen] = useState(false);
 
   const questId = searchParams.get('questId');
+  const spaceId = searchParams.get('spaceId');
   const editingQuest = questId ? getQuest(questId) : undefined;
   const isEditingDraft = editingQuest?.status === 'draft';
 
   useEffect(() => {
-    if (!editingQuest || editingQuest.status !== 'draft') {
-      return;
-    }
-
+    if (!editingQuest || editingQuest.status !== 'draft') return;
     setTitle(editingQuest.title);
     setDescription(editingQuest.description);
-    setTaskType(editingQuest.taskType);
+    setTaskType(editingQuest.taskType === 'video' ? 'url' : editingQuest.taskType as TaskType);
     setRewardTokenSymbol(editingQuest.rewardTokenSymbol);
     setRewardPerSubmission(String(editingQuest.rewardPerSubmission));
     setMaxParticipants(String(editingQuest.maxParticipants));
@@ -100,13 +109,11 @@ export default function CreateQuest() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!selectedToken) {
-      return;
-    }
+    if (!selectedToken) return;
 
     setIsSubmitting(true);
     const input = {
-      title: isGroupQuest && groupName ? `[${groupName}] ${title}` : title,
+      title,
       description,
       taskType,
       rewardTokenSymbol: selectedToken.symbol,
@@ -123,34 +130,11 @@ export default function CreateQuest() {
     };
     const clientAddress = resolveActorAddress(address, DEFAULT_CLIENT_ADDRESS);
 
-    if (isGroupQuest && subTasks.length > 0) {
-      // Create the main quest first
-      const mainQuest = isEditingDraft && editingQuest
-        ? updateQuestDraft(editingQuest.id, input, clientAddress)
-        : createQuestDraft(input, clientAddress);
-
-      // Create sub-task quests linked by group name
-      const rewardPerSubTask = String(Number(rewardPerSubmission) / (subTasks.length + 1));
-      for (const st of subTasks) {
-        createQuestDraft({
-          ...input,
-          title: `[${groupName}] ${st.title}`,
-          description: st.description || description,
-          taskType: st.taskType,
-          rewardPerSubmission: rewardPerSubTask,
-          totalBudget: String(Number(totalBudget) / (subTasks.length + 1)),
-        }, clientAddress);
-      }
-
-      setIsSubmitting(false);
-      navigate(`/client/fund?questId=${mainQuest.id}`);
-    } else {
-      const quest = isEditingDraft && editingQuest
-        ? updateQuestDraft(editingQuest.id, input, clientAddress)
-        : createQuestDraft(input, clientAddress);
-      setIsSubmitting(false);
-      navigate(`/client/fund?questId=${quest.id}`);
-    }
+    const quest = isEditingDraft && editingQuest
+      ? updateQuestDraft(editingQuest.id, input, clientAddress)
+      : createQuestDraft(input, clientAddress);
+    setIsSubmitting(false);
+    navigate(`/client/fund?questId=${quest.id}`);
   };
 
   const inputClass = "w-full px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg border-2 border-border bg-cream font-body text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-sage transition-colors text-sm sm:text-base";
@@ -159,40 +143,34 @@ export default function CreateQuest() {
     <CampLayout title={isEditingDraft ? 'Edit Draft Quest' : 'Create New Quest'}>
       <div className="max-w-2xl mx-auto">
         <form onSubmit={handleSubmit} className="wood-card p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
-          {/* Quest Type Toggle */}
-          <div>
-            <label className="block text-sm font-heading font-semibold text-foreground mb-2">Quest Mode</label>
-            <div className="grid grid-cols-2 gap-2">
-              <label className={`flex items-center gap-2 p-3 rounded-lg border-2 cursor-pointer transition-colors ${!isGroupQuest ? 'border-sage bg-sage-light' : 'border-border bg-cream hover:border-sage'}`}>
-                <input type="radio" name="questMode" checked={!isGroupQuest} onChange={() => setIsGroupQuest(false)} className="sr-only" />
-                <span className="text-sm font-body font-medium">Single Quest</span>
-              </label>
-              <label className={`flex items-center gap-2 p-3 rounded-lg border-2 cursor-pointer transition-colors ${isGroupQuest ? 'border-sage bg-sage-light' : 'border-border bg-cream hover:border-sage'}`}>
-                <input type="radio" name="questMode" checked={isGroupQuest} onChange={() => setIsGroupQuest(true)} className="sr-only" />
-                <Layers className="w-4 h-4" />
-                <span className="text-sm font-body font-medium">Quest Group</span>
-              </label>
-            </div>
-          </div>
-
-          {isGroupQuest && (
-            <div>
-              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Group Name</label>
-              <input
-                type="text"
-                required={isGroupQuest}
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                placeholder="e.g. Arc Summer Campaign"
-                className={inputClass}
-              />
-              <p className="text-xs text-muted-foreground font-body mt-1">All quests in this group share a single campaign identity and reward pool.</p>
+          {spaceId && (
+            <div className="paper-card p-3 flex items-center gap-2 border border-sage/30">
+              <span className="text-xs font-body text-muted-foreground">Creating quest for space</span>
+              <span className="badge-wooden text-xs">{spaceId}</span>
             </div>
           )}
 
+          {/* Review Method */}
+          <div>
+            <label className="block text-sm font-heading font-semibold text-foreground mb-2">Review Method</label>
+            <div className="grid grid-cols-3 gap-2">
+              {(['manual', 'automated', 'both'] as ReviewMethod[]).map((method) => (
+                <label
+                  key={method}
+                  className={`flex items-center justify-center p-2.5 rounded-lg border-2 cursor-pointer transition-colors text-sm font-body capitalize ${
+                    reviewMethod === method ? 'border-sage bg-sage-light font-semibold' : 'border-border bg-cream hover:border-sage'
+                  }`}
+                >
+                  <input type="radio" name="reviewMethod" value={method} checked={reviewMethod === method} onChange={() => setReviewMethod(method)} className="sr-only" />
+                  {method}
+                </label>
+              ))}
+            </div>
+          </div>
+
           <div>
             <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Quest Title</label>
-            <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Share Your Quest Setup" className={inputClass} />
+            <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Bridge Assets to Arc Network" className={inputClass} />
           </div>
 
           <div>
@@ -200,11 +178,19 @@ export default function CreateQuest() {
             <textarea required rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe the quest task in detail..." className={`${inputClass} resize-none`} />
           </div>
 
+          {/* Track Selection */}
+          <div>
+            <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Quest Track</label>
+            <button type="button" onClick={() => setTrackPickerOpen(true)} className={`${inputClass} text-left`}>
+              {track || 'Select a track...'}
+            </button>
+          </div>
+
           <div>
             <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Task Type</label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               {taskTypes.map((t) => (
-                <label key={t.value} className="flex items-center gap-2 p-2.5 sm:p-3 rounded-lg border-2 border-border bg-cream cursor-pointer hover:border-sage transition-colors has-[:checked]:border-sage has-[:checked]:bg-sage-light">
+                <label key={t.value} className={`flex items-center justify-center gap-2 p-2.5 sm:p-3 rounded-lg border-2 border-border bg-cream cursor-pointer hover:border-sage transition-colors has-[:checked]:border-sage has-[:checked]:bg-sage-light`}>
                   <input type="radio" name="taskType" value={t.value} checked={taskType === t.value} onChange={() => setTaskType(t.value)} required className="sr-only" />
                   <span className="text-sm font-body">{t.label}</span>
                 </label>
@@ -273,58 +259,108 @@ export default function CreateQuest() {
             </div>
           </div>
 
-          {/* Group Quest Sub-Tasks */}
-          {isGroupQuest && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="block text-sm font-heading font-semibold text-foreground">Sub-Tasks</label>
-                <button type="button" onClick={addSubTask} className="btn-camp text-xs py-1.5 px-3">
-                  <PlusCircle className="w-3.5 h-3.5 mr-1" /> Add Task
-                </button>
-              </div>
-              <p className="text-xs text-muted-foreground font-body">
-                Each sub-task becomes a separate quest linked to this group. Participants must complete all tasks to earn the full reward.
-              </p>
-              {subTasks.map((st, idx) => (
-                <div key={st.id} className="paper-card p-3 sm:p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-heading font-semibold text-muted-foreground">Task {idx + 2}</span>
-                    <button type="button" onClick={() => removeSubTask(st.id)} className="p-1 rounded hover:bg-muted transition-colors">
-                      <X className="w-4 h-4 text-muted-foreground" />
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    value={st.title}
-                    onChange={(e) => updateSubTask(st.id, 'title', e.target.value)}
-                    placeholder="Sub-task title, e.g. Repost this tweet"
-                    className={inputClass}
-                  />
-                  <input
-                    type="text"
-                    value={st.description}
-                    onChange={(e) => updateSubTask(st.id, 'description', e.target.value)}
-                    placeholder="Optional description"
-                    className={inputClass}
-                  />
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {taskTypes.map((t) => (
-                      <label key={t.value} className={`flex items-center gap-1 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${st.taskType === t.value ? 'border-sage bg-sage-light' : 'border-border bg-cream'}`}>
-                        <input type="radio" name={`subTaskType-${st.id}`} checked={st.taskType === t.value} onChange={() => updateSubTask(st.id, 'taskType', t.value)} className="sr-only" />
-                        {t.label}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
+          {/* Sub-Tasks */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="block text-sm font-heading font-semibold text-foreground">Sub-Tasks <span className="text-xs text-muted-foreground font-normal">(optional)</span></label>
+              <button type="button" onClick={addSubTask} className="btn-camp text-xs py-1.5 px-3">
+                <PlusCircle className="w-3.5 h-3.5 mr-1" /> Add Sub-Task
+              </button>
             </div>
-          )}
+            {subTasks.length > 0 && (
+              <p className="text-xs text-muted-foreground font-body">
+                Sub-tasks are tied to this quest. Participants must meet the completion condition to earn the reward.
+              </p>
+            )}
+            {subTasks.map((st, idx) => (
+              <div key={st.id} className="paper-card p-3 sm:p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-heading font-semibold text-muted-foreground">Sub-Task {idx + 1}</span>
+                  <button type="button" onClick={() => removeSubTask(st.id)} className="p-1 rounded hover:bg-muted transition-colors">
+                    <X className="w-4 h-4 text-muted-foreground" />
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={st.title}
+                  onChange={(e) => updateSubTask(st.id, 'title', e.target.value)}
+                  placeholder="Sub-task title"
+                  className={inputClass}
+                />
+                <input
+                  type="text"
+                  value={st.description}
+                  onChange={(e) => updateSubTask(st.id, 'description', e.target.value)}
+                  placeholder="Optional description"
+                  className={inputClass}
+                />
+                <div className="grid grid-cols-3 gap-2">
+                  {taskTypes.map((t) => (
+                    <label key={t.value} className={`flex items-center justify-center gap-1 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${st.taskType === t.value ? 'border-sage bg-sage-light' : 'border-border bg-cream'}`}>
+                      <input type="radio" name={`subTaskType-${st.id}`} checked={st.taskType === t.value} onChange={() => updateSubTask(st.id, 'taskType', t.value)} className="sr-only" />
+                      {t.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+
+            {/* Condition setter */}
+            {subTasks.length > 0 && (
+              <div className="paper-card p-3 space-y-2">
+                <label className="block text-xs font-heading font-semibold text-foreground">Completion Condition</label>
+                <div className="flex gap-2">
+                  <label className={`flex-1 p-2 rounded-lg border text-xs text-center cursor-pointer transition-colors ${condition === 'complete_all' ? 'border-sage bg-sage-light font-semibold' : 'border-border bg-cream'}`}>
+                    <input type="radio" name="condition" checked={condition === 'complete_all'} onChange={() => setCondition('complete_all')} className="sr-only" />
+                    Complete All
+                  </label>
+                  <label className={`flex-1 p-2 rounded-lg border text-xs text-center cursor-pointer transition-colors ${condition === 'complete_n' ? 'border-sage bg-sage-light font-semibold' : 'border-border bg-cream'}`}>
+                    <input type="radio" name="condition" checked={condition === 'complete_n'} onChange={() => setCondition('complete_n')} className="sr-only" />
+                    Complete N of {subTasks.length + 1}
+                  </label>
+                </div>
+                {condition === 'complete_n' && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={subTasks.length + 1}
+                    value={conditionN}
+                    onChange={(e) => setConditionN(e.target.value)}
+                    className={`${inputClass} mt-2`}
+                    placeholder={`How many tasks? (1-${subTasks.length + 1})`}
+                  />
+                )}
+              </div>
+            )}
+          </div>
 
           <button type="submit" disabled={isSubmitting} className="btn-camp w-full">
-            {isSubmitting ? (isEditingDraft ? 'Saving Draft...' : 'Creating Quest...') : (isEditingDraft ? 'Save Draft and Continue ->' : 'Continue to Fund Budget ->')}
+            {isSubmitting ? (isEditingDraft ? 'Saving Draft...' : 'Creating Quest...') : (isEditingDraft ? 'Save Draft and Continue →' : 'Continue to Fund Budget →')}
           </button>
         </form>
+
+        {/* Track Picker Dialog */}
+        <Dialog open={trackPickerOpen} onOpenChange={setTrackPickerOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="font-heading">Select Quest Track</DialogTitle>
+            </DialogHeader>
+            <div className="flex flex-wrap gap-2 max-h-80 overflow-y-auto">
+              {QUEST_TRACKS.map((t) => (
+                <button
+                  key={t}
+                  onClick={() => { setTrack(t); setTrackPickerOpen(false); }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-body transition-colors ${
+                    track === t ? 'bg-sage text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
     </CampLayout>
   );
