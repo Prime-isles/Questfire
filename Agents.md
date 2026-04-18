@@ -1,6 +1,8 @@
 use pnpm not npm 
 use the genlayer docs as the source of truth for everything genlayer 
 use arc network docs as the source of truth for everything arc https://docs.arc.network/arc/concepts/welcome-to-arc
+you are to follow according to my plan, don't ever try to minimize instead tell me the limitations and what you planed to do and if i accept 
+
 
 ## QuestFire V2 Roadmap
 

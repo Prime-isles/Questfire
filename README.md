@@ -1,93 +1,230 @@
-# Questfire
+# QuestFire
 
-Questfire is a quest marketplace for outcome-based growth campaigns. Sponsors fund rewards on Arc, participants complete public tasks, and GenLayer verifies whether each submission actually satisfies the quest before payout is released.
+QuestFire is a stablecoin-native quest and campaign protocol for onchain growth.
 
-The product is designed around a simple premise: bounty systems should not rely on manual review, screenshots passed around in DMs, or payout decisions that live offchain. Questfire turns campaign funding, submission verification, and reward settlement into one auditable flow.
+Brands and communities use it to fund outcomes, not impressions. Participants complete internet-native tasks and onchain quests. GenLayer evaluates whether the work actually satisfies the brief. Arc settles the money flow with stablecoin-native funding, payout, and claim-time routing.
 
-## Why Questfire
+The point is simple: campaign budgets should be escrowed, task completion should be verifiable, and payouts should settle like financial infrastructure instead of like spreadsheet operations.
 
-Most quest and bounty systems break in one of three places:
+## What QuestFire Is Building
 
-- rewards are not escrowed up front
-- verification is manual or easy to game
-- payout decisions are slow, inconsistent, and hard to audit
+QuestFire sits at the intersection of two systems with different strengths:
 
-Questfire addresses each of those failure points directly:
+- `GenLayer` handles non-deterministic evaluation
+- `Arc` handles deterministic settlement
 
-- Arc is the funding and settlement layer
-- GenLayer is the verification and decision layer
-- the application orchestrates both into a single sponsor and participant workflow
+That split matters.
 
-## Why Arc and GenLayer
+Traditional bounty systems usually fail in one of four places:
+
+- budgets are not actually locked before work begins
+- verification is manual and inconsistent
+- payout logic lives offchain in an operator dashboard
+- cross-chain user flows break the product into separate tools
+
+They also usually force a false choice:
+
+- onchain quests settle cleanly but often stop at rigid, shallow verification
+- internet-native quests support richer tasks but usually collapse back into manual review and manual payout
+
+QuestFire is being built to remove those failures from the default path.
+
+In QuestFire:
+
+- sponsors fund reward budgets up front
+- tasks can be reviewed manually, automatically, or both
+- quests can be internet-native, onchain, or blended across both
+- GenLayer evaluates whether a submission satisfies the quest
+- approved claims settle through Arc-native payout rails
+- users can claim directly or choose payout preferences at claim time
+
+This repository is the implementation of that product direction.
+
+## Product Thesis
+
+QuestFire is not a generic bounty board.
+
+It is infrastructure for verifiable campaign spend.
+
+That means the product is designed for teams that want to answer all of these questions with one system:
+
+- was the campaign budget actually committed?
+- did the participant really complete the task?
+- can the payout be released without manual treasury work?
+- can the reward experience feel native even when the user starts on another chain?
+
+If those questions are answered in different systems, the workflow breaks. QuestFire is designed so they can be answered in one protocol surface.
+
+## Why Arc And GenLayer
 
 ### Arc
 
-Questfire uses Arc as the value rail because Arc is built for stablecoin-native applications:
+QuestFire uses Arc as the settlement layer because Arc is built around stablecoin-native financial infrastructure.
 
-- Arc Testnet uses USDC as the native gas token
-- Arc exposes deterministic finality and EVM compatibility in its documented architecture
-- the product can keep sponsorship budgets, fees, and participant rewards in the same stablecoin-native operating model
+- Arc is EVM-compatible
+- Arc uses stablecoin-denominated gas and balances
+- Arc is designed around deterministic finality
+- Arc exposes crosschain and FX-oriented primitives that fit treasury and payout products
 
-Relevant Arc docs:
+Relevant Arc documentation:
 
 - [Welcome to Arc](https://docs.arc.network/arc/concepts/welcome-to-arc)
-- [Connect to Arc](https://docs.arc.network/arc/references/connect-to-arc)
-- [Gas and Fees](https://docs.arc.network/arc/references/gas-and-fees)
+- [Arc system architecture](https://docs.arc.network/arc/concepts/system-overview)
+- [EVM compatibility](https://docs.arc.network/arc/references/evm-compatibility)
+- [App Kit](https://docs.arc.network/app-kit)
+- [Contract addresses](https://docs.arc.network/arc/references/contract-addresses)
 
 ### GenLayer
 
-Questfire uses GenLayer for the hard part: deciding whether a submission actually completed the task. That is a better fit for GenLayer’s Intelligent Contract model than for deterministic-only smart contracts:
+QuestFire uses GenLayer as the decision layer because task verification is not purely deterministic.
 
-- quest specs are registered onchain
-- submissions are evaluated inside an Intelligent Contract
-- public web evidence can be fetched during verification
-- non-deterministic decisions are checked through the Equivalence Principle
+- Intelligent Contracts can reason over real-world evidence
+- web content can be fetched during evaluation
+- image-based evidence can be processed inside contract logic
+- validator consensus can still be reached for non-deterministic work
 
-Relevant GenLayer docs:
+Relevant GenLayer documentation:
 
-- [Architecture Overview](https://docs.genlayer.com/developers/decentralized-applications/architecture-overview)
-- [The Equivalence Principle](https://docs.genlayer.com/developers/intelligent-contracts/equivalence-principle)
-- [Web Access](https://docs.genlayer.com/developers/intelligent-contracts/features/web-access)
+- [Introduction to Intelligent Contracts](https://docs.genlayer.com/developers/intelligent-contracts/introduction)
+- [Image Processing](https://docs.genlayer.com/developers/intelligent-contracts/features/image-processing)
+- [Interacting with Intelligent Contracts](https://docs.genlayer.com/developers/intelligent-contracts/features/interacting-with-intelligent-contracts)
+- [Testing Intelligent Contracts](https://docs.genlayer.com/developers/intelligent-contracts/testing)
 
-## What This Repository Ships
+## QuestFire V2 Direction
 
-The current implementation includes:
+### Current V2 Core
 
-- sponsor-side quest creation and budget funding
-- Arc escrow-backed campaign funding and reward claims
-- GenLayer verifier registration and submission writes
-- typed submission intent signing from the participant wallet
-- support for `text`, `url`, `image`, and `video` evidence types
-- fetch-and-confirm verification for public URL quests
-- request-driven orchestration through API routes or the local orchestrator
-- fallback manual review when automation cannot safely finalize a decision
+- onchain identity via a registry contract
+- spaces as organization-level operating surfaces
+- campaign mode for multi-quest programs
+- sub-quests tied to parent quests
+- track-based quest filtering
+- manual, automated, or hybrid review
+- FCFS quest completion until budget exhaustion or deadline
+- admin controls for whitelist, termination, and fee withdrawal
+- wallet-gated client and participant flows
 
-## Product Flow
+### V2.2 Direction
 
-1. A sponsor creates a quest with clear acceptance criteria and a fixed reward budget.
-2. The sponsor funds that quest on Arc through the escrow contract.
-3. The quest is registered in the GenLayer verifier with a normalized verification spec.
-4. A participant submits evidence and signs a typed submission intent.
-5. The orchestrator writes the verification request to GenLayer.
-6. The GenLayer verifier evaluates the submission, including public web evidence where applicable.
-7. If approved, the orchestrator signs a claim authorization.
-8. The participant claims the reward from Arc escrow.
+- cross-chain funding into Arc-backed escrow
+- claim-time payout routing instead of manual treasury handling
+- optional in-protocol conversion for supported Arc-native settlement flows
+- orchestrator services focused on verification and coordination, not custody
 
-## Architecture At A Glance
+## Target Split
+
+The intended system boundary is:
+
+```mermaid
+flowchart LR
+  U["User Wallet"] --> F["QuestFire App"]
+
+  subgraph TASKS["Quest Surfaces"]
+    IQ["Internet-Native Quests"]
+    OQ["Onchain Quests"]
+  end
+
+  subgraph CONTROL["Decision + Coordination"]
+    ORCH["Orchestrator"]
+    VER["GenLayer Verifier"]
+  end
+
+  subgraph ARC["Settlement Layer On Arc"]
+    REG["Registry"]
+    ESC["Escrow"]
+    ROUTER["ClaimRouter"]
+  end
+
+  F --> REG
+  F --> ESC
+  F --> ORCH
+  IQ --> VER
+  OQ --> VER
+  ORCH --> VER
+  ORCH --> ESC
+  ORCH --> ROUTER
+  ESC --> ROUTER
+  ROUTER --> U
+```
+
+### What each part owns
+
+- `Frontend App`
+  Owns sponsor and participant UX, wallet flows, funding initiation, claim preferences, and state presentation.
+  It should make internet-native and onchain quest flows feel like one product, not two disconnected modules.
+
+- `GenLayer Verifier`
+  Owns the actual decision about whether a task was completed.
+  That includes evaluating public evidence, structured submission payloads, and quests whose proof depends partly on onchain activity and partly on interpreted context.
+
+- `Orchestrator`
+  Owns control-plane work: submission dispatch, reconciliation, retries, and translating approved GenLayer outcomes into Arc contract actions.
+
+- `Escrow`
+  Owns budget custody, accounting, reward reservation, fees, cancellation, and refunds.
+
+- `ClaimRouter`
+  Owns claim-time settlement routing.
+  This is where direct payout, conversion-aware payout, and bridge-aware payout should be coordinated on the Arc side.
+
+### What the orchestrator should not be
+
+The orchestrator should not be the normal money-moving middleman.
+
+Its job is to coordinate verification and authorization, not to custody user funds or act as the protocol treasury operator for ordinary funding and payout flows.
+
+That distinction is central to the product.
+
+## End-To-End Flow
+
+1. A sponsor creates a quest or campaign.
+2. The sponsor funds reward budget into Arc-side escrow.
+3. The quest specification is registered for GenLayer evaluation.
+4. A participant submits proof.
+5. The orchestrator sends the verification request to GenLayer.
+6. GenLayer returns an approval or rejection decision.
+7. If approved, the orchestrator authorizes the Arc-side claim path.
+8. The participant clicks `Claim` and selects payout preference.
+9. Arc-side settlement logic completes the payout path.
+
+## Quest Surfaces
+
+QuestFire is designed for more than one class of campaign work.
+
+- `Internet-native quests`
+  Social tasks, content tasks, referral actions, landing-page verification, proof-by-URL, and public evidence workflows.
+
+- `Onchain quests`
+  Wallet-linked actions, protocol participation, holdings-based conditions, transaction-linked tasks, and campaign objectives that are partly or fully observable onchain.
+
+The important point is not where the quest starts. The important point is that funding, verification, and settlement should still feel like one coherent system.
+
+## What This Repository Contains
+
+- `contracts/arc/QuestFireRegistry.sol`
+  Identity, spaces, membership, and subscription state.
 
 - `contracts/arc/QuestRewardsEscrow.sol`
-  Arc-side escrow, claim authorization, refunds, and platform fee handling.
+  Reward custody, campaign funding, fees, refunds, and claim approvals.
+
 - `contracts/genlayer/QuestArenaVerifier.py`
-  GenLayer Intelligent Contract that evaluates submissions against registered quest specs.
+  GenLayer Intelligent Contract for evaluating submission evidence.
+
 - `scripts/server/handlers.ts`
-  Control plane for quest registration, verification submission, decision sync, and Arc claim authorization.
+  Request-driven orchestration layer for registration, verification, reconciliation, and Arc-side authorization.
+
 - `src/lib/protocol/*`
-  Typed adapters that keep Arc settlement logic and GenLayer verification logic separated.
+  Frontend adapters for Arc, GenLayer, submission intents, and orchestrator communication.
 
-More detail lives in:
+## Evidence Model
 
-- [docs/protocol-architecture.md](docs/protocol-architecture.md)
-- [docs/vercel-neon-deployment.md](docs/vercel-neon-deployment.md)
+QuestFire is currently focused on evidence types that fit public verification flows:
+
+- `text`
+- `url`
+- `image`
+
+All evidence is normalized before signing, storage, and verification so the participant submission, the orchestrator payload, and the GenLayer verifier all operate on the same canonical input.
 
 ## Running The Project
 
@@ -102,7 +239,7 @@ pnpm dev
 
 ### Hybrid mode
 
-Use this when exercising the full Arc + GenLayer flow.
+Use this when exercising the Arc + GenLayer path.
 
 1. Copy `.env.example` to `.env` and fill the required values.
 2. Install dependencies:
@@ -139,22 +276,11 @@ pnpm dev
 
 The intended production topology is:
 
-- Vercel frontend
-- Vercel API routes for the orchestrator surface
-- Neon Postgres for published quests and verification jobs
-- Arc for funding and payout settlement
-- GenLayer for submission verification
-
-The current request-driven backend design means Questfire does not require an always-on worker for the core hybrid loop.
-
-## Current Scope
-
-The current build is opinionated in a few important ways:
-
-- public URLs are the primary evidence format for non-text tasks
-- media storage is intentionally out of scope for the current repo
-- verification decisions are persisted and reconciled through the orchestrator
-- local mode exists for product iteration, but hybrid mode is the real protocol path
+- frontend application
+- Arc contracts for registry, escrow, and claim routing
+- GenLayer verifier contracts for decisioning
+- control-plane orchestration for verification lifecycle and reconciliation
+- persistent storage for published quests, submissions, and operational job state
 
 ## Validation Commands
 
@@ -164,11 +290,14 @@ pnpm typecheck:infra
 pnpm build
 ```
 
-## Positioning
+## Closing View
 
-Questfire is not trying to be a generic bounty board. It is a stablecoin-native campaign primitive for internet tasks that need two things at once:
+QuestFire is being built as campaign infrastructure for the stablecoin internet.
+
+It combines:
 
 - deterministic money movement
 - non-deterministic proof evaluation
+- claim-time settlement preferences
 
-That split is the reason the product belongs at the intersection of Arc and GenLayer.
+That is the product surface this repository is moving toward.
