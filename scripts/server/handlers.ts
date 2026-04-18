@@ -97,6 +97,10 @@ function isHttpUrl(value?: string) {
   }
 }
 
+function isTransactionHash(value?: string) {
+  return Boolean(value && /^0x[a-fA-F0-9]{64}$/.test(value.trim()));
+}
+
 function getNormalizedPath(request: IncomingMessage) {
   const url = new URL(request.url ?? '/', 'http://localhost');
   const pathname = url.pathname.startsWith('/api/')
@@ -118,27 +122,27 @@ function classifyRoute(sourceChainId: number, destinationChainId: number, tokenI
   if (sameChain && sameToken) {
     return {
       routeKind: 'direct' as const,
-      routeSummary: 'Direct settlement on Arc without swap or bridge.',
+      routeSummary: 'Direct Arc-side payout through the QuestFire ClaimRouter.',
     };
   }
 
   if (sameChain && !sameToken) {
     return {
       routeKind: 'swap' as const,
-      routeSummary: 'Swap on Arc before settlement.',
+      routeSummary: 'Claim through the QuestFire ClaimRouter and swap on Arc during claim execution.',
     };
   }
 
   if (!sameChain && sameToken) {
     return {
       routeKind: 'bridge' as const,
-      routeSummary: 'Bridge between chains without token conversion.',
+      routeSummary: 'Claim through the QuestFire ClaimRouter and bridge USDC directly to the destination wallet.',
     };
   }
 
   return {
     routeKind: 'swap-bridge' as const,
-    routeSummary: 'Swap and bridge route coordinated by the QuestFire orchestrator.',
+    routeSummary: 'Claim through the QuestFire ClaimRouter, swap into USDC on Arc, then bridge directly to the destination wallet.',
   };
 }
 
@@ -214,6 +218,9 @@ async function activatePublishedQuest(questId: string) {
 async function validateSubmissionForSponsoredGenLayer(quest: Quest, payload: SubmitVerificationPayload) {
   const { submission } = payload.submission;
   const evidence = parseSubmissionEvidencePayload(submission.submissionPayloadJson);
+  const imageUrls = evidence.imageUrls ?? [];
+  const validImageUrls = imageUrls.filter((value) => isHttpUrl(value));
+  const hasTransactionHash = isTransactionHash(evidence.transactionHash);
   const questJobs = await readQuestJobs(quest.id);
   const participantQuestJobs = questJobs.filter((job) => job.participantAddress.toLowerCase() === submission.participantAddress.toLowerCase());
   const now = new Date();
@@ -286,11 +293,24 @@ async function validateSubmissionForSponsoredGenLayer(quest: Quest, payload: Sub
     }
   }
 
-  if (quest.taskType !== 'text' && !evidence.url) {
-    throw new Error('A public URL is required.');
+  if ((quest.taskType === 'url') && !isHttpUrl(evidence.url) && !hasTransactionHash) {
+    throw new Error('Provide a public URL or a valid Arc transaction hash.');
   }
-  if (quest.taskType !== 'text' && !isHttpUrl(evidence.url)) {
+
+  if (quest.taskType === 'image' && !isHttpUrl(evidence.url) && validImageUrls.length === 0 && !hasTransactionHash) {
+    throw new Error('Provide at least one public image URL, a public proof URL, or a valid Arc transaction hash.');
+  }
+
+  if (quest.taskType === 'url' && evidence.url && !isHttpUrl(evidence.url)) {
     throw new Error('Evidence URL must start with http:// or https://.');
+  }
+
+  if (quest.taskType === 'image' && imageUrls.length > 0 && validImageUrls.length !== imageUrls.length) {
+    throw new Error('Every image URL must start with http:// or https://.');
+  }
+
+  if (evidence.transactionHash && !hasTransactionHash) {
+    throw new Error('Transaction hash must be a valid 0x-prefixed 32-byte hash.');
   }
 }
 
@@ -679,6 +699,11 @@ async function handleManualDecision(request: IncomingMessage, response: ServerRe
 async function handleAuthorizeClaim(request: IncomingMessage, response: ServerResponse) {
   await reconcilePendingJobs();
 
+  const arcDeployment = readArcDeployment();
+  if (!arcDeployment) {
+    throw new Error('Arc escrow deployment not found. Run pnpm arc:deploy:escrow first.');
+  }
+
   const payload = await readBody<ClaimAuthorizationPayload>(request);
   const job = await refreshJobBySubmissionId(payload.submissionId);
 
@@ -703,7 +728,6 @@ async function handleAuthorizeClaim(request: IncomingMessage, response: ServerRe
     questId: toQuestId(job.questId),
     submissionId: toSubmissionId(job.submissionId),
     recipient: job.recipientAddress as Address,
-    payoutTokenOnArc: job.rewardTokenAddress as Address,
     amount: BigInt(job.rewardAmountUnits),
     deadline,
   });
@@ -712,6 +736,7 @@ async function handleAuthorizeClaim(request: IncomingMessage, response: ServerRe
     chainId: signerEnv.chainId,
     settlementNetwork: 'arc',
     escrowAddress: job.arcEscrowAddress,
+    claimRouterAddress: arcDeployment.claimRouterAddress,
     questId: job.questId,
     submissionId: job.submissionId,
     recipient: job.recipientAddress,

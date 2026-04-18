@@ -83,7 +83,6 @@ contract QuestRewardsEscrow {
     struct ClaimApproval {
         bool approved;
         address recipient;
-        address payoutTokenOnArc;
         uint256 amount;
         uint64 deadline;
     }
@@ -107,25 +106,9 @@ contract QuestRewardsEscrow {
         uint64 updatedAt;
     }
 
-    struct PayoutIntent {
-        bytes32 intentId;
-        bytes32 questId;
-        bytes32 submissionId;
-        IntentStatus status;
-        address recipient;
-        uint256 sourceChainId;
-        uint256 destinationChainId;
-        address tokenIn;
-        address tokenOut;
-        uint256 amountIn;
-        uint256 minAmountOut;
-        uint256 amountOut;
-        uint64 createdAt;
-        uint64 updatedAt;
-    }
-
     address public owner;
     address public registry;
+    address public claimRouter;
     bool private locked;
 
     mapping(address => bool) public allowedStablecoins;
@@ -137,13 +120,12 @@ contract QuestRewardsEscrow {
     mapping(bytes32 => ClaimApproval) public claimApprovals;
     mapping(bytes32 => bool) public rewardedSubmissions;
     mapping(bytes32 => FundingIntent) public fundingIntents;
-    mapping(bytes32 => PayoutIntent) public payoutIntents;
-
     mapping(address => uint256) public platformFeesByToken;
     mapping(address => uint256) public subscriptionFeesByToken;
 
     event OwnerTransferred(address indexed previousOwner, address indexed newOwner);
     event RegistryUpdated(address indexed registry);
+    event ClaimRouterUpdated(address indexed claimRouter);
     event StablecoinUpdated(address indexed token, bool allowed);
     event TreasuryUpdated(address indexed treasury, bool allowed);
     event OperatorUpdated(address indexed operator, bool allowed);
@@ -151,8 +133,8 @@ contract QuestRewardsEscrow {
     event CampaignFunded(bytes32 indexed campaignId, address indexed token, uint256 budgetAmount, uint256 platformFeeAmount);
     event QuestBudgetIncreased(bytes32 indexed questId, uint256 addedBudget, uint256 addedFee);
     event CampaignBudgetIncreased(bytes32 indexed campaignId, uint256 addedBudget, uint256 addedFee);
-    event ClaimApproved(bytes32 indexed questId, bytes32 indexed submissionId, address indexed recipient, uint256 amount, address payoutTokenOnArc);
-    event RewardReleased(bytes32 indexed questId, bytes32 indexed submissionId, address indexed recipient, address token, uint256 amount);
+    event ClaimApproved(bytes32 indexed questId, bytes32 indexed submissionId, address indexed recipient, uint256 amount);
+    event ClaimReleasedToRouter(bytes32 indexed questId, bytes32 indexed submissionId, address indexed claimRouter, address token, uint256 amount);
     event QuestCancelled(bytes32 indexed questId, uint256 refundAmount, AccountStatus status);
     event CampaignCancelled(bytes32 indexed campaignId, uint256 refundAmount, AccountStatus status);
     event RefundIssued(bytes32 indexed targetId, uint8 indexed targetType, address indexed token, uint256 amount);
@@ -161,9 +143,6 @@ contract QuestRewardsEscrow {
     event FundingIntentCreated(bytes32 indexed intentId, bytes32 indexed targetId, uint8 indexed targetType);
     event FundingIntentCompleted(bytes32 indexed intentId, uint256 amountOut);
     event FundingIntentFailed(bytes32 indexed intentId);
-    event PayoutIntentCreated(bytes32 indexed intentId, bytes32 indexed submissionId, address indexed recipient);
-    event PayoutIntentCompleted(bytes32 indexed intentId, uint256 amountOut);
-    event PayoutIntentFailed(bytes32 indexed intentId);
     event SubscriptionFunded(uint256 indexed spaceId, address indexed token, uint256 amount, uint8 plan, uint64 expiresAt);
 
     modifier onlyOwner() {
@@ -183,6 +162,11 @@ contract QuestRewardsEscrow {
 
     modifier onlyTreasury() {
         require(treasuryWhitelist[msg.sender], "NOT_TREASURY");
+        _;
+    }
+
+    modifier onlyClaimRouter() {
+        require(msg.sender == claimRouter, "NOT_CLAIM_ROUTER");
         _;
     }
 
@@ -225,6 +209,12 @@ contract QuestRewardsEscrow {
 
     function setStablecoin(address token, bool allowed) external onlyAdmin {
         _setStablecoin(token, allowed);
+    }
+
+    function setClaimRouter(address router) external onlyOwner {
+        require(router != address(0), "INVALID_CLAIM_ROUTER");
+        claimRouter = router;
+        emit ClaimRouterUpdated(router);
     }
 
     function setTreasury(address treasury, bool allowed) external onlyAdmin {
@@ -365,12 +355,12 @@ contract QuestRewardsEscrow {
         bytes32 questId,
         bytes32 submissionId,
         address recipient,
-        address payoutTokenOnArc,
         uint256 amount,
         uint64 deadline
     ) external onlyOperator {
         QuestAccount storage quest = quests[questId];
         require(quest.exists, "QUEST_NOT_FOUND");
+        require(claimRouter != address(0), "CLAIM_ROUTER_NOT_SET");
         require(recipient != address(0), "INVALID_RECIPIENT");
         require(amount > 0, "INVALID_AMOUNT");
         require(!rewardedSubmissions[submissionId], "SUBMISSION_ALREADY_REWARDED");
@@ -379,33 +369,37 @@ contract QuestRewardsEscrow {
         claimApprovals[submissionId] = ClaimApproval({
             approved: true,
             recipient: recipient,
-            payoutTokenOnArc: payoutTokenOnArc == address(0) ? quest.fundingToken : payoutTokenOnArc,
             amount: amount,
             deadline: deadline
         });
 
         quest.reservedAmount += amount;
-        emit ClaimApproved(questId, submissionId, recipient, amount, payoutTokenOnArc == address(0) ? quest.fundingToken : payoutTokenOnArc);
+        emit ClaimApproved(questId, submissionId, recipient, amount);
     }
 
-    function releaseReward(bytes32 questId, bytes32 submissionId) external nonReentrant {
+    function releaseApprovedClaimToRouter(bytes32 questId, bytes32 submissionId)
+        external
+        onlyClaimRouter
+        nonReentrant
+        returns (address fundingToken, uint256 amount)
+    {
         QuestAccount storage quest = quests[questId];
         ClaimApproval storage approval = claimApprovals[submissionId];
 
         require(quest.exists, "QUEST_NOT_FOUND");
         require(approval.approved, "CLAIM_NOT_APPROVED");
         require(block.timestamp <= approval.deadline, "CLAIM_EXPIRED");
-        require(msg.sender == approval.recipient, "NOT_RECIPIENT");
         require(!rewardedSubmissions[submissionId], "SUBMISSION_ALREADY_REWARDED");
-        require(approval.payoutTokenOnArc == quest.fundingToken, "SWAP_PAYOUT_REQUIRES_INTENT");
 
         rewardedSubmissions[submissionId] = true;
         quest.reservedAmount -= approval.amount;
         quest.paidAmount += approval.amount;
 
-        require(IERC20(quest.fundingToken).transfer(approval.recipient, approval.amount), "PAYOUT_FAILED");
-        emit RewardReleased(questId, submissionId, approval.recipient, quest.fundingToken, approval.amount);
+        require(IERC20(quest.fundingToken).transfer(msg.sender, approval.amount), "ROUTER_TRANSFER_FAILED");
+        emit ClaimReleasedToRouter(questId, submissionId, msg.sender, quest.fundingToken, approval.amount);
 
+        fundingToken = quest.fundingToken;
+        amount = approval.amount;
         delete claimApprovals[submissionId];
     }
 
@@ -468,74 +462,6 @@ contract QuestRewardsEscrow {
         intent.status = IntentStatus.Failed;
         intent.updatedAt = uint64(block.timestamp);
         emit FundingIntentFailed(intentId);
-    }
-
-    function requestPayoutIntent(
-        bytes32 intentId,
-        bytes32 questId,
-        bytes32 submissionId,
-        address recipient,
-        uint256 sourceChainId,
-        uint256 destinationChainId,
-        address tokenIn,
-        address tokenOut,
-        uint256 amountIn,
-        uint256 minAmountOut
-    ) external {
-        ClaimApproval storage approval = claimApprovals[submissionId];
-        require(msg.sender == approval.recipient, "NOT_RECIPIENT");
-        require(approval.approved, "CLAIM_NOT_APPROVED");
-        require(payoutIntents[intentId].status == IntentStatus.None, "INTENT_EXISTS");
-
-        payoutIntents[intentId] = PayoutIntent({
-            intentId: intentId,
-            questId: questId,
-            submissionId: submissionId,
-            status: IntentStatus.Requested,
-            recipient: recipient,
-            sourceChainId: sourceChainId,
-            destinationChainId: destinationChainId,
-            tokenIn: tokenIn,
-            tokenOut: tokenOut,
-            amountIn: amountIn,
-            minAmountOut: minAmountOut,
-            amountOut: 0,
-            createdAt: uint64(block.timestamp),
-            updatedAt: uint64(block.timestamp)
-        });
-
-        emit PayoutIntentCreated(intentId, submissionId, recipient);
-    }
-
-    function finalizePayoutIntent(bytes32 intentId, uint256 amountOut) external onlyOperator {
-        PayoutIntent storage intent = payoutIntents[intentId];
-        require(intent.status == IntentStatus.Requested || intent.status == IntentStatus.Executing, "INVALID_INTENT_STATUS");
-        require(amountOut >= intent.minAmountOut, "INSUFFICIENT_OUTPUT");
-
-        QuestAccount storage quest = quests[intent.questId];
-        ClaimApproval storage approval = claimApprovals[intent.submissionId];
-        require(quest.exists, "QUEST_NOT_FOUND");
-        require(approval.approved, "CLAIM_NOT_APPROVED");
-        require(!rewardedSubmissions[intent.submissionId], "SUBMISSION_ALREADY_REWARDED");
-
-        rewardedSubmissions[intent.submissionId] = true;
-        quest.reservedAmount -= approval.amount;
-        quest.paidAmount += approval.amount;
-
-        intent.status = IntentStatus.Completed;
-        intent.amountOut = amountOut;
-        intent.updatedAt = uint64(block.timestamp);
-
-        emit PayoutIntentCompleted(intentId, amountOut);
-        delete claimApprovals[intent.submissionId];
-    }
-
-    function failPayoutIntent(bytes32 intentId) external onlyOperator {
-        PayoutIntent storage intent = payoutIntents[intentId];
-        require(intent.status == IntentStatus.Requested || intent.status == IntentStatus.Executing, "INVALID_INTENT_STATUS");
-        intent.status = IntentStatus.Failed;
-        intent.updatedAt = uint64(block.timestamp);
-        emit PayoutIntentFailed(intentId);
     }
 
     function fundSubscription(uint256 spaceId, address token, uint256 amount, uint8 plan, uint64 expiresAt) external nonReentrant validRegistry {
@@ -646,6 +572,12 @@ contract QuestRewardsEscrow {
 
     function availableCampaignBudget(bytes32 campaignId) external view returns (uint256) {
         return _availableCampaignBudget(campaigns[campaignId]);
+    }
+
+    function getQuestFundingToken(bytes32 questId) external view returns (address) {
+        QuestAccount storage quest = quests[questId];
+        require(quest.exists, "QUEST_NOT_FOUND");
+        return quest.fundingToken;
     }
 
     function _availableQuestBudget(QuestAccount storage quest) internal view returns (uint256) {

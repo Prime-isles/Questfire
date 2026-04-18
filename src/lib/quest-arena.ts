@@ -13,6 +13,10 @@ export interface SubmissionEvidence {
   type: TaskType;
   url?: string;
   text?: string;
+  note?: string;
+  imageUrls?: string[];
+  transactionHash?: string;
+  chainId?: number;
 }
 
 export interface Quest {
@@ -171,12 +175,20 @@ function isHttpUrl(value?: string) {
   }
 }
 
+function isTransactionHash(value?: string) {
+  return Boolean(value && /^0x[a-fA-F0-9]{64}$/.test(value.trim()));
+}
+
 export function normalizeTaskType(taskType: string): TaskType {
   if (taskType === 'photo' || taskType === 'screenshot') {
     return 'image';
   }
 
-  if (taskType === 'image' || taskType === 'video' || taskType === 'text' || taskType === 'url') {
+  if (taskType === 'video') {
+    return 'url';
+  }
+
+  if (taskType === 'image' || taskType === 'text' || taskType === 'url') {
     return taskType;
   }
 
@@ -184,17 +196,45 @@ export function normalizeTaskType(taskType: string): TaskType {
 }
 
 export function normalizeSubmissionEvidence(taskType: TaskType, evidence: SubmissionEvidence): SubmissionEvidence {
+  const normalizedImageUrls = Array.from(new Set(
+    (evidence.imageUrls ?? [])
+      .map((value) => value.trim())
+      .filter(Boolean),
+  ));
   const normalizedType = normalizeTaskType(evidence.type);
   const normalized = {
     type: normalizedType,
     url: evidence.url?.trim() || undefined,
     text: evidence.text?.trim() || undefined,
+    note: evidence.note?.trim() || undefined,
+    imageUrls: normalizedImageUrls.length > 0 ? normalizedImageUrls : undefined,
+    transactionHash: evidence.transactionHash?.trim() || undefined,
+    chainId: typeof evidence.chainId === 'number' && Number.isFinite(evidence.chainId)
+      ? evidence.chainId
+      : undefined,
   } satisfies SubmissionEvidence;
 
   if (taskType === 'text') {
     return {
       type: 'text',
       text: normalized.text,
+      note: normalized.note,
+      url: normalized.url,
+      transactionHash: normalized.transactionHash,
+      chainId: normalized.chainId,
+    };
+  }
+
+  if (taskType === 'image') {
+    const imageUrls = normalized.imageUrls ?? (normalized.url ? [normalized.url] : undefined);
+    return {
+      type: 'image',
+      url: normalized.url,
+      imageUrls,
+      note: normalized.note,
+      text: normalized.text,
+      transactionHash: normalized.transactionHash,
+      chainId: normalized.chainId,
     };
   }
 
@@ -202,6 +242,10 @@ export function normalizeSubmissionEvidence(taskType: TaskType, evidence: Submis
     type: taskType,
     url: normalized.url,
     text: normalized.text,
+    note: normalized.note,
+    imageUrls: normalized.imageUrls,
+    transactionHash: normalized.transactionHash,
+    chainId: normalized.chainId,
   };
 }
 
@@ -211,12 +255,25 @@ export function serializeSubmissionEvidence(evidence: SubmissionEvidence) {
     type: normalized.type,
     url: normalized.url,
     text: normalized.text,
+    note: normalized.note,
+    image_urls: normalized.imageUrls,
+    transaction_hash: normalized.transactionHash,
+    chain_id: normalized.chainId,
   });
 }
 
 export function parseSubmissionEvidencePayload(payloadJson: string): SubmissionEvidence {
-  const parsed = JSON.parse(payloadJson) as SubmissionEvidence;
-  return normalizeSubmissionEvidence(normalizeTaskType(parsed.type), parsed);
+  const parsed = JSON.parse(payloadJson) as SubmissionEvidence & {
+    image_urls?: string[];
+    transaction_hash?: string;
+    chain_id?: number;
+  };
+  return normalizeSubmissionEvidence(normalizeTaskType(parsed.type), {
+    ...parsed,
+    imageUrls: parsed.imageUrls ?? parsed.image_urls,
+    transactionHash: parsed.transactionHash ?? parsed.transaction_hash,
+    chainId: parsed.chainId ?? parsed.chain_id,
+  });
 }
 
 export function describeSubmissionEvidence(evidence: SubmissionEvidence) {
@@ -224,6 +281,14 @@ export function describeSubmissionEvidence(evidence: SubmissionEvidence) {
 
   if (evidence.type === 'text') {
     return evidence.text ? shorten(evidence.text) : 'Text submission';
+  }
+
+  if (evidence.transactionHash) {
+    return shorten(evidence.transactionHash);
+  }
+
+  if (evidence.imageUrls?.length) {
+    return shorten(evidence.imageUrls[0]);
   }
 
   return evidence.url ? shorten(evidence.url) : `${evidence.type} evidence`;
@@ -447,6 +512,10 @@ export function validateSubmission(quest: Quest, payload: SubmissionInput, exist
   const relevant = existingSubmissions.filter((submission) => submission.questId === quest.id);
   const attempts = getAttemptSummary(quest, existingSubmissions, payload.participantAddress);
   const evidence = normalizeSubmissionEvidence(quest.taskType, payload.evidence);
+  const hasValidUrl = isHttpUrl(evidence.url);
+  const imageUrls = evidence.imageUrls ?? [];
+  const validImageUrls = imageUrls.filter((value) => isHttpUrl(value));
+  const hasTransactionHash = isTransactionHash(evidence.transactionHash);
   const now = new Date(nowIso);
   const startAt = new Date(quest.startDate);
   const endAt = new Date(quest.endDate);
@@ -567,20 +636,47 @@ export function validateSubmission(quest: Quest, payload: SubmissionInput, exist
     }
   }
 
-  if (quest.taskType !== 'text' && !evidence.url) {
+  if (quest.taskType === 'image' && !hasValidUrl && validImageUrls.length === 0 && !hasTransactionHash) {
     return {
       status: 'rejected' as const,
       validationStage: 'deterministic' as const,
-      rejectionReason: 'A public URL is required.',
+      rejectionReason: 'Provide at least one public image URL, a public proof URL, or a valid Arc transaction hash.',
       payoutStatus: 'n/a' as const,
     };
   }
 
-  if (quest.taskType !== 'text' && !isHttpUrl(evidence.url)) {
+  if (quest.taskType === 'url' && !hasValidUrl && !hasTransactionHash) {
+    return {
+      status: 'rejected' as const,
+      validationStage: 'deterministic' as const,
+      rejectionReason: 'Provide a public URL or a valid Arc transaction hash.',
+      payoutStatus: 'n/a' as const,
+    };
+  }
+
+  if (quest.taskType === 'url' && evidence.url && !hasValidUrl) {
     return {
       status: 'rejected' as const,
       validationStage: 'deterministic' as const,
       rejectionReason: 'Evidence URL must start with http:// or https://.',
+      payoutStatus: 'n/a' as const,
+    };
+  }
+
+  if (quest.taskType === 'image' && imageUrls.length > 0 && validImageUrls.length !== imageUrls.length) {
+    return {
+      status: 'rejected' as const,
+      validationStage: 'deterministic' as const,
+      rejectionReason: 'Every image URL must start with http:// or https://.',
+      payoutStatus: 'n/a' as const,
+    };
+  }
+
+  if (evidence.transactionHash && !hasTransactionHash) {
+    return {
+      status: 'rejected' as const,
+      validationStage: 'deterministic' as const,
+      rejectionReason: 'Transaction hash must be a valid 0x-prefixed 32-byte hash.',
       payoutStatus: 'n/a' as const,
     };
   }

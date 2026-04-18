@@ -14,10 +14,14 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { arcTestnet, resolveArcFeeParams } from '../../src/lib/protocol/arc-network.js';
 import { resolveRequiredArcDeploymentEnv } from './env.js';
 
+const ARC_TESTNET_BRIDGE_CONTRACT = '0xC5567a5E3370d4DBfB0540025078e283e36A363d' as Address;
+const ARC_TESTNET_ADAPTER_CONTRACT = '0xBBD70b01a1CAbc96d5b7b129Ae1AAabdf50dd40b' as Address;
+
 function buildCompilerInput() {
   const contractsDir = path.join(process.cwd(), 'contracts', 'arc');
   const registryPath = path.join(contractsDir, 'QuestFireRegistry.sol');
   const escrowPath = path.join(contractsDir, 'QuestRewardsEscrow.sol');
+  const claimRouterPath = path.join(contractsDir, 'QuestClaimRouter.sol');
 
   return {
     language: 'Solidity',
@@ -27,6 +31,9 @@ function buildCompilerInput() {
       },
       'QuestRewardsEscrow.sol': {
         content: fs.readFileSync(escrowPath, 'utf8'),
+      },
+      'QuestClaimRouter.sol': {
+        content: fs.readFileSync(claimRouterPath, 'utf8'),
       },
     },
     settings: {
@@ -75,8 +82,9 @@ export function compileArcContracts() {
 
   const registry = output.contracts?.['QuestFireRegistry.sol']?.QuestFireRegistry;
   const escrow = output.contracts?.['QuestRewardsEscrow.sol']?.QuestRewardsEscrow;
+  const claimRouter = output.contracts?.['QuestClaimRouter.sol']?.QuestClaimRouter;
 
-  if (!registry || !escrow) {
+  if (!registry || !escrow || !claimRouter) {
     throw new Error('Failed to compile Arc V2 contracts.');
   }
 
@@ -89,12 +97,16 @@ export function compileArcContracts() {
       abi: escrow.abi,
       bytecode: `0x${escrow.evm.bytecode.object}` as Hex,
     },
+    claimRouter: {
+      abi: claimRouter.abi,
+      bytecode: `0x${claimRouter.evm.bytecode.object}` as Hex,
+    },
   };
 }
 
 export async function deployArcProtocol() {
   const env = resolveRequiredArcDeploymentEnv();
-  const { registry, escrow } = compileArcContracts();
+  const { registry, escrow, claimRouter } = compileArcContracts();
   const { account, publicClient, walletClient } = createArcClients(env.deployerPrivateKey);
   const latestBlock = await publicClient.getBlock();
   const feeConfig = resolveArcFeeParams(latestBlock.baseFeePerGas ?? undefined);
@@ -122,6 +134,23 @@ export async function deployArcProtocol() {
     throw new Error(`Arc escrow deployment failed: ${escrowHash}`);
   }
 
+  const claimRouterHash = await walletClient.deployContract({
+    abi: claimRouter.abi,
+    bytecode: claimRouter.bytecode,
+    args: [
+      account.address,
+      escrowReceipt.contractAddress,
+      ARC_TESTNET_ADAPTER_CONTRACT,
+      ARC_TESTNET_BRIDGE_CONTRACT,
+      env.usdcAddress,
+    ],
+    ...feeConfig,
+  });
+  const claimRouterReceipt = await publicClient.waitForTransactionReceipt({ hash: claimRouterHash });
+  if (!claimRouterReceipt.contractAddress) {
+    throw new Error(`Arc claim router deployment failed: ${claimRouterHash}`);
+  }
+
   const setEscrowHash = await walletClient.sendTransaction({
     to: registryReceipt.contractAddress,
     data: encodeFunctionData({
@@ -132,6 +161,17 @@ export async function deployArcProtocol() {
     ...feeConfig,
   });
   await publicClient.waitForTransactionReceipt({ hash: setEscrowHash });
+
+  const setClaimRouterHash = await walletClient.sendTransaction({
+    to: escrowReceipt.contractAddress,
+    data: encodeFunctionData({
+      abi: escrow.abi,
+      functionName: 'setClaimRouter',
+      args: [claimRouterReceipt.contractAddress],
+    }),
+    ...feeConfig,
+  });
+  await publicClient.waitForTransactionReceipt({ hash: setClaimRouterHash });
 
   const setOperatorHash = await walletClient.sendTransaction({
     to: escrowReceipt.contractAddress,
@@ -159,9 +199,12 @@ export async function deployArcProtocol() {
   return {
     registryAddress: registryReceipt.contractAddress,
     escrowAddress: escrowReceipt.contractAddress,
+    claimRouterAddress: claimRouterReceipt.contractAddress,
     registryTxHash: registryHash,
     escrowTxHash: escrowHash,
+    claimRouterTxHash: claimRouterHash,
     linkTxHash: setEscrowHash,
+    setClaimRouterTxHash: setClaimRouterHash,
     setOperatorTxHash: setOperatorHash,
     setTreasuryTxHash: setTreasuryHash,
     operatorAddress: account.address,
@@ -192,7 +235,6 @@ export async function approveRewardClaimOnArc(params: {
   questId: Hex;
   submissionId: Hex;
   recipient: Address;
-  payoutTokenOnArc: Address;
   amount: bigint;
   deadline: bigint;
 }) {
@@ -211,7 +253,6 @@ export async function approveRewardClaimOnArc(params: {
       params.questId,
       params.submissionId,
       params.recipient,
-      params.payoutTokenOnArc,
       params.amount,
       Number(params.deadline),
     ],

@@ -13,11 +13,9 @@ import type {
 } from './types.js';
 import { applyHybridSnapshot, submitVerificationToOrchestrator, syncSubmissionSnapshots } from './orchestrator.js';
 import { buildSubmissionIntentTypedData } from './submission-intent.js';
-import { createWalletClient, custom } from 'viem';
+import { createWalletClient, custom, type EIP1193Provider } from 'viem';
 
-interface BrowserEthereumProvider {
-  request(args: { method: string; params?: unknown[] }): Promise<unknown>;
-}
+type BrowserEthereumProvider = EIP1193Provider;
 
 function coerceHexAddress(address: string) {
   if (!address.startsWith('0x')) {

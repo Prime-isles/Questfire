@@ -21,6 +21,7 @@ import {
 } from './genlayer-verification.js';
 import type {
   CampaignFundingQuote,
+  ClaimSubmissionOptions,
   QuestArenaRuntimeAdapter,
   VerificationRequest,
 } from './types.js';
@@ -106,8 +107,8 @@ export function createQuestArenaRuntime(mode: QuestArenaRuntimeMode = appEnv.run
 
       return applySubmissionDecision(submission, decision, nowIso, review);
     },
-    async claimSubmissionReward(quest, submission) {
-      return arc.claimApprovedSubmission(quest, submission);
+    async claimSubmissionReward(quest, submission, options?: Partial<ClaimSubmissionOptions>) {
+      return arc.claimApprovedSubmission(quest, submission, options);
     },
     async syncQuests(quests, submissions) {
       if (resolvedMode === 'local') {

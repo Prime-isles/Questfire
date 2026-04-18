@@ -8,6 +8,10 @@ export interface QuestVerificationSpec {
   title: string;
   objective: string;
   evidenceType: Quest['taskType'];
+  acceptedEvidenceInputs: Array<'url' | 'text' | 'note' | 'image' | 'transaction'>;
+  urlRequired: boolean;
+  supportsImageEvidence: boolean;
+  supportsTransactionEvidence: boolean;
   acceptanceCriteria: string[];
   verificationGuidance: string[];
   brandContext: string;
@@ -82,6 +86,13 @@ export interface PayoutIntentPayload {
   minAmountOut: string;
 }
 
+export interface CompletePaymentIntentPayload {
+  status: 'executing' | 'completed' | 'failed' | 'cancelled';
+  amountOut?: string;
+  orchestratorTxHash?: `0x${string}`;
+  failureReason?: string;
+}
+
 function getBaseUrl() {
   if (!appEnv.orchestratorUrl) {
     throw new Error('VITE_QUESTFIRE_ORCHESTRATOR_URL is required for hybrid runtime.');
@@ -111,10 +122,14 @@ export function buildQuestVerificationSpec(quest: Quest): QuestVerificationSpec 
     `The submitted evidence should match the required ${quest.taskType} format and be clearly attributable to the participant.`,
     `The quest runs from ${quest.startDate} until ${quest.endDate}. Evidence outside that window should be rejected.`,
     `The payout token for valid submissions is ${quest.rewardTokenSymbol}.`,
+    'Evidence can be mixed across text, note, URL, image, and Arc transaction proof. Use whichever combination is actually present and sufficient for the task.',
+    'Do not require a public URL unless the quest objective itself clearly requires one or the evidence type is explicitly URL-first.',
     'If the evidence is ambiguous, low quality, inconsistent, or insufficient to verify confidently, reject the submission.',
   ];
   const verificationGuidance = [
     'Validate the quest against the real task instructions, not only against whether the participant restated every fact in the submission payload.',
+    'When a transaction hash is present, inspect the onchain transaction and treat it as first-class evidence instead of a secondary note.',
+    'When image URLs are present, analyze the images directly before deciding whether the quest was completed.',
   ];
 
   if (quest.taskType !== 'text') {
@@ -143,6 +158,14 @@ export function buildQuestVerificationSpec(quest: Quest): QuestVerificationSpec 
     title: trimmedTitle,
     objective,
     evidenceType: quest.taskType,
+    acceptedEvidenceInputs: quest.taskType === 'text'
+      ? ['text', 'note', 'url', 'transaction']
+      : quest.taskType === 'image'
+        ? ['image', 'url', 'note', 'transaction']
+        : ['url', 'note', 'transaction'],
+    urlRequired: quest.taskType === 'url',
+    supportsImageEvidence: quest.taskType === 'image',
+    supportsTransactionEvidence: true,
     acceptanceCriteria,
     verificationGuidance,
     brandContext: 'Questfire uses GenLayer for verification consensus and Arc for funding and settlement.',
@@ -277,6 +300,16 @@ export async function requestFundingIntent(payload: FundingIntentPayload) {
 
 export async function requestPayoutIntent(payload: PayoutIntentPayload) {
   return readJson(`${getBaseUrl()}/payout-intents`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function completePaymentIntent(intentId: string, payload: CompletePaymentIntentPayload) {
+  return readJson(`${getBaseUrl()}/payment-intents/${intentId}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',

@@ -15,6 +15,7 @@ import {
 } from '@/lib/quest-arena';
 import { appEnv } from '@/lib/env';
 import { createQuestArenaRuntime } from '@/lib/protocol/runtime';
+import type { ClaimSubmissionOptions } from '@/lib/protocol/types';
 
 interface QuestArenaContextType {
   quests: Quest[];
@@ -35,7 +36,7 @@ interface QuestArenaContextType {
       actorAddress?: string;
     },
   ) => Promise<void>;
-  claimSubmissionReward: (submissionId: string) => Promise<void>;
+  claimSubmissionReward: (submissionId: string, options?: Partial<ClaimSubmissionOptions>) => Promise<void>;
   setFallbackModeEnabled: (enabled: boolean) => void;
   getQuest: (questId: string) => Quest | undefined;
   getFundingTotal: (quest: Quest) => number;
@@ -310,7 +311,7 @@ export function QuestArenaProvider({ children }: { children: ReactNode }) {
         };
       });
     },
-    claimSubmissionReward: async (submissionId) => {
+    claimSubmissionReward: async (submissionId, options) => {
       const submission = state.submissions.find((item) => item.id === submissionId);
       if (!submission) {
         return;
@@ -320,7 +321,7 @@ export function QuestArenaProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const receipt = await runtime.claimSubmissionReward(quest, submission);
+      const receipt = await runtime.claimSubmissionReward(quest, submission, options);
 
       setState((current) => {
         const submissions = current.submissions.map((item) => (
@@ -329,6 +330,7 @@ export function QuestArenaProvider({ children }: { children: ReactNode }) {
                 ...item,
                 payoutStatus: 'paid' as PayoutStatus,
                 arcPayoutTxHash: receipt.txHash,
+                rewardTokenSymbol: receipt.payoutTokenSymbol,
                 payoutEta: undefined,
               }
             : item

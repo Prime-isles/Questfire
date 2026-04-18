@@ -17,6 +17,52 @@ export interface CampaignFundingQuote {
   settlementNetwork: 'arc';
 }
 
+export type ClaimRouteKind = 'direct' | 'swap' | 'bridge' | 'swap-bridge';
+
+export interface ClaimSubmissionOptions {
+  destinationChainId: number;
+  preferredPayoutTokenSymbol: StableTokenSymbol;
+}
+
+export interface ArcSwapInstruction {
+  target: `0x${string}`;
+  data: `0x${string}`;
+  value: bigint;
+  tokenIn: `0x${string}`;
+  amountToApprove: bigint;
+  tokenOut: `0x${string}`;
+  minTokenOut: bigint;
+}
+
+export interface ArcSwapTokenRecipient {
+  token: `0x${string}`;
+  beneficiary: `0x${string}`;
+}
+
+export interface ArcSwapExecutionParams {
+  instructions: ArcSwapInstruction[];
+  tokens: ArcSwapTokenRecipient[];
+  execId: bigint;
+  deadline: bigint;
+  metadata: `0x${string}`;
+}
+
+export interface ArcSwapExecutionRequest {
+  enabled: boolean;
+  executeParams: ArcSwapExecutionParams;
+  signature: `0x${string}`;
+  tokenInAddress: `0x${string}`;
+  inputAmount: bigint;
+  expectedOutputToken: `0x${string}`;
+  minExpectedOutput: bigint;
+}
+
+export interface ArcBridgeExecutionRequest {
+  enabled: boolean;
+  maxFee: bigint;
+  minFinalityThreshold: number;
+}
+
 export interface VerificationDecision {
   submissionId?: string;
   status: Submission['status'];
@@ -35,6 +81,12 @@ export interface ArcPayoutReceipt {
   txHash: `0x${string}` | '';
   settlementNetwork: 'arc';
   escrowAddress: `0x${string}` | '';
+  claimRouterAddress?: `0x${string}` | '';
+  paymentIntentId?: string;
+  destinationChainId: number;
+  payoutTokenSymbol: StableTokenSymbol;
+  routeKind: ClaimRouteKind;
+  bridgeTxHashes?: `0x${string}`[];
 }
 
 export interface ArcFundingReceipt {
@@ -79,6 +131,7 @@ export interface ClaimAuthorizationReceipt {
   chainId: number;
   settlementNetwork: 'arc';
   escrowAddress: `0x${string}` | '';
+  claimRouterAddress: `0x${string}` | '';
   questId: string;
   submissionId: string;
   recipient: `0x${string}`;
@@ -95,7 +148,11 @@ export interface ArcSettlementAdapter {
   quoteFunding(quest: Quest): CampaignFundingQuote;
   fundQuest(quest: Quest): Promise<ArcFundingReceipt>;
   cancelPendingQuest(quest: Quest): Promise<ArcFundingReceipt>;
-  claimApprovedSubmission(quest: Quest, submission: Submission): Promise<ArcPayoutReceipt>;
+  claimApprovedSubmission(
+    quest: Quest,
+    submission: Submission,
+    options?: Partial<ClaimSubmissionOptions>,
+  ): Promise<ArcPayoutReceipt>;
   syncQuests(quests: Quest[], submissions: Submission[]): Promise<Quest[]>;
 }
 
@@ -116,7 +173,11 @@ export interface QuestArenaRuntimeAdapter {
       actorAddress?: string;
     },
   ): Promise<Submission>;
-  claimSubmissionReward(quest: Quest, submission: Submission): Promise<ArcPayoutReceipt>;
+  claimSubmissionReward(
+    quest: Quest,
+    submission: Submission,
+    options?: Partial<ClaimSubmissionOptions>,
+  ): Promise<ArcPayoutReceipt>;
   syncQuests(quests: Quest[], submissions: Submission[]): Promise<Quest[]>;
   syncSubmissions(quests: Quest[], submissions: Submission[]): Promise<Submission[]>;
 }

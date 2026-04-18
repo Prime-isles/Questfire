@@ -30,16 +30,6 @@ export const questRewardsEscrowAbi = [
   },
   {
     type: 'function',
-    name: 'releaseReward',
-    inputs: [
-      { name: 'questId', type: 'bytes32', internalType: 'bytes32' },
-      { name: 'submissionId', type: 'bytes32', internalType: 'bytes32' },
-    ],
-    outputs: [],
-    stateMutability: 'nonpayable',
-  },
-  {
-    type: 'function',
     name: 'increaseQuestBudget',
     inputs: [
       { name: 'questId', type: 'bytes32', internalType: 'bytes32' },

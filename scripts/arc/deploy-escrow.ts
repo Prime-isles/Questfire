@@ -8,6 +8,7 @@ async function main() {
     chainId: scriptEnv.arc.chainId,
     registryAddress: deployment.registryAddress,
     escrowAddress: deployment.escrowAddress,
+    claimRouterAddress: deployment.claimRouterAddress,
     usdcAddress: deployment.usdcAddress,
     eurcAddress: deployment.eurcAddress,
     supportedTokens: deployment.supportedTokens as Array<{
@@ -26,6 +27,7 @@ async function main() {
     network: 'arc-testnet',
     registryAddress: deployment.registryAddress,
     escrowAddress: deployment.escrowAddress,
+    claimRouterAddress: deployment.claimRouterAddress,
     txHash: deployment.escrowTxHash,
     operatorAddress: deployment.operatorAddress,
   }, null, 2));

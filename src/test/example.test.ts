@@ -9,6 +9,7 @@ import {
   updateQuestDraftFromInput,
   validateSubmission,
 } from '@/lib/quest-arena';
+import { isHybridRuntimeConfigured } from '@/lib/env';
 import { buildQuestVerificationSpec } from '@/lib/protocol/orchestrator';
 import { createQuestArenaRuntime } from '@/lib/protocol/runtime';
 
@@ -105,10 +106,34 @@ describe('quest arena engine', () => {
     expect(retry.status).toBe('pending');
   });
 
+  it('accepts Arc transaction hashes as first-class evidence for image quests', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Arc Onchain Quest',
+      taskType: 'image',
+      rewardPerSubmission: '25',
+      maxParticipants: 5,
+      maxAttemptsPerParticipant: 2,
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const activeQuest = { ...quest, fundedAt: '2026-04-01T09:05:00.000Z', status: 'active' as const };
+    const result = validateSubmission(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xparticipant',
+      evidence: {
+        type: 'image',
+        transactionHash: '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        chainId: 5042002,
+      },
+    }, [], '2026-04-02T10:00:00.000Z');
+
+    expect(result.status).toBe('pending');
+    expect(result.validationStage).toBe('ai');
+  });
+
   it('recomputes quest metrics after manual approval', () => {
     const quest = createQuestFromDraft(createBaseQuestDraft({
-      title: 'Video Quest',
-      taskType: 'video',
+      title: 'URL Quest',
+      taskType: 'url',
       rewardPerSubmission: '50',
       maxParticipants: 5,
       totalBudget: '500',
@@ -119,8 +144,8 @@ describe('quest arena engine', () => {
       questId: activeQuest.id,
       participantAddress: '0xparticipant',
       evidence: {
-        type: 'video',
-        url: 'https://example.com/video.mp4',
+        type: 'url',
+        url: 'https://example.com/proof',
       },
     }, [], '2026-04-02T10:00:00.000Z');
 
@@ -186,10 +211,10 @@ describe('quest arena engine', () => {
     expect(updated.maxAttemptsPerParticipant).toBe(2);
   });
 
-  it('activates hybrid runtime when the deployed stack is configured', () => {
+  it('activates hybrid runtime only when the deployed stack includes the claim router boundary', () => {
     const runtime = createQuestArenaRuntime('hybrid');
 
-    expect(runtime.mode).toBe('hybrid');
+    expect(runtime.mode).toBe(isHybridRuntimeConfigured() ? 'hybrid' : 'local');
   });
 
   it('starts with an empty catalog instead of seeded demo quests', () => {

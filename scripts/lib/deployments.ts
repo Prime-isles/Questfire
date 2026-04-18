@@ -10,6 +10,7 @@ export interface ArcDeploymentRecord {
   chainId: number;
   registryAddress: `0x${string}`;
   escrowAddress: `0x${string}`;
+  claimRouterAddress: `0x${string}`;
   usdcAddress: `0x${string}`;
   eurcAddress?: `0x${string}` | '';
   supportedTokens?: Array<{
@@ -47,7 +48,11 @@ export function writeGenLayerDeployment(record: GenLayerDeploymentRecord) {
 
 export function readArcDeployment(): ArcDeploymentRecord | null {
   if (fs.existsSync(deploymentPaths.arc)) {
-    return JSON.parse(fs.readFileSync(deploymentPaths.arc, 'utf8')) as ArcDeploymentRecord;
+    const record = JSON.parse(fs.readFileSync(deploymentPaths.arc, 'utf8')) as Partial<ArcDeploymentRecord>;
+    return {
+      ...record,
+      claimRouterAddress: (record.claimRouterAddress || scriptEnv.arc.claimRouterAddress || ZERO_ADDRESS) as `0x${string}`,
+    } as ArcDeploymentRecord;
   }
 
   if (!scriptEnv.arc.escrowAddress) {
@@ -73,6 +78,7 @@ export function readArcDeployment(): ArcDeploymentRecord | null {
     chainId: scriptEnv.arc.chainId,
     registryAddress: scriptEnv.arc.registryAddress || ZERO_ADDRESS,
     escrowAddress: scriptEnv.arc.escrowAddress,
+    claimRouterAddress: scriptEnv.arc.claimRouterAddress || ZERO_ADDRESS,
     usdcAddress: scriptEnv.arc.usdcAddress,
     eurcAddress: scriptEnv.arc.eurcAddress,
     supportedTokens,

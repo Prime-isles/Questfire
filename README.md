@@ -175,6 +175,19 @@ Its job is to coordinate verification and authorization, not to custody user fun
 
 That distinction is central to the product.
 
+## Integration Plan
+
+The implementation plan for funding, verification, onchain quest support, and claim routing lives in:
+
+- [docs/integration-plan.md](/C:/Users/LDC/Documents/Questfire-quests/docs/integration-plan.md)
+
+That document is the repo-level execution plan for:
+
+- direct funding into Arc-side escrow
+- GenLayer-based evaluation for internet-native and onchain quests
+- claim-time routing through a dedicated `ClaimRouter`
+- keeping the orchestrator focused on verification and coordination rather than custody
+
 ## End-To-End Flow
 
 1. A sponsor creates a quest or campaign.
