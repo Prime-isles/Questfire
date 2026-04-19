@@ -8,7 +8,7 @@ import { CheckCircle, XCircle, Loader2 } from 'lucide-react';
 export default function ManualOverrideQueue() {
   const [decisions, setDecisions] = useState<Record<string, 'approved' | 'rejected'>>({});
   const [processing, setProcessing] = useState<string | null>(null);
-  const { submissions, reviewSubmission, fallbackModeEnabled } = useQuestArena();
+  const { submissions, reviewSubmission, fallbackModeEnabled, getQuest } = useQuestArena();
 
   const pendingSubs = submissions.filter((s) => s.requiresFallbackReview);
 
@@ -26,12 +26,13 @@ export default function ManualOverrideQueue() {
         {!fallbackModeEnabled && (
           <div className="paper-card p-4">
             <p className="text-sm font-body text-muted-foreground">
-              Manual review mode is off. Enable it from the admin dashboard to process this queue.
+              Creator-led review is active even when fallback mode is off. Fallback mode only controls AI escalations.
             </p>
           </div>
         )}
 
         {pendingSubs.map((s) => {
+          const quest = getQuest(s.questId);
           const decided = decisions[s.id];
           return (
             <div key={s.id} className="wood-card p-5 space-y-4">
@@ -45,7 +46,12 @@ export default function ManualOverrideQueue() {
                 <span className="text-sm font-heading font-semibold text-terracotta">{s.reward} {s.rewardTokenSymbol}</span>
               </div>
 
-              <ValidationPipeline stage={s.validationStage} status={s.status} />
+              <ValidationPipeline
+                stage={s.validationStage}
+                status={s.status}
+                reviewMethod={quest?.reviewMethod}
+                requiresFallbackReview={s.requiresFallbackReview}
+              />
 
               <div className="paper-card p-3">
                 <p className="text-xs text-muted-foreground font-body">Evidence: <span className="text-foreground">{describeSubmissionEvidence(s.evidence)}</span></p>

@@ -117,6 +117,8 @@ Relevant GenLayer documentation:
 - deterministic funding payloads carried inside the cross-chain message itself
 - `FundingRouter` execution as part of the destination-side bridge flow, not as a separate backend-triggered completion step
 - movement from "one user signature plus backend relay" to "one user signature plus protocol-native destination execution"
+- creator-authorized manual escrow approvals so manual-review quests are approved by the quest owner or authorized space reviewer, not only by a generic operator path
+- creator-signed approval relay flow where the backend relays a creator or moderator approval and escrow verifies quest-scoped authority onchain
 - protocol hardening around replay protection, malformed message rejection, and destination-side auto-assignment guarantees
 
 ## Target Split

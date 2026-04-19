@@ -16,7 +16,7 @@ const filters: { value: QuestTrack | 'all'; label: string }[] = [
 export default function QuestFeed() {
   const [filter, setFilter] = useState<QuestTrack | 'all'>('all');
   const [search, setSearch] = useState('');
-  const { quests: allQuests, submissions } = useQuestArena();
+  const { quests: allQuests, submissions, campaigns } = useQuestArena();
   const { address, isConnected, connect, isConnecting } = useWallet();
   const clientAddress = resolveActorAddress(address, DEFAULT_CLIENT_ADDRESS);
   const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
@@ -42,6 +42,8 @@ export default function QuestFeed() {
       .map((quest) => quest.spaceId)
       .filter((spaceId): spaceId is string => Boolean(spaceId)),
   );
+  const campaignsById = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
+  const spacesById = new Map(spaces.map((space) => [space.id, space]));
   const proSpaceIds = new Set(
     spaces
       .filter((space) => space.plan === 'pro')
@@ -51,6 +53,28 @@ export default function QuestFeed() {
     .filter((quest) => Boolean(quest.spaceId) && proSpaceIds.has(quest.spaceId!))
     .slice(0, 4);
   const regularQuests = quests;
+
+  const getQuestVisual = (quest: typeof quests[number]) => {
+    const campaign = quest.campaignId ? campaignsById.get(quest.campaignId) : undefined;
+    if (campaign?.logoUrl) {
+      return {
+        imageUrl: campaign.logoUrl,
+        imageAlt: campaign.name,
+        imageLabel: campaign.name,
+      };
+    }
+
+    const space = quest.spaceId ? spacesById.get(quest.spaceId) : undefined;
+    if (space?.logoUrl) {
+      return {
+        imageUrl: space.logoUrl,
+        imageAlt: space.name,
+        imageLabel: space.name,
+      };
+    }
+
+    return {};
+  };
 
   const scrollSponsored = (dir: 'left' | 'right') => {
     sponsoredScrollRef.current?.scrollBy({ left: dir === 'left' ? -300 : 300, behavior: 'smooth' });
@@ -98,7 +122,11 @@ export default function QuestFeed() {
             >
               {sponsoredQuests.map((q) => (
                 <div key={q.id} className="flex-shrink-0 w-72 sm:w-80" style={{ scrollSnapAlign: 'start' }}>
-                  <QuestCard quest={q} linkBase="/participant/quest" />
+                  <QuestCard
+                    quest={q}
+                    linkBase="/participant/quest"
+                    {...getQuestVisual(q)}
+                  />
                 </div>
               ))}
             </div>
@@ -135,7 +163,12 @@ export default function QuestFeed() {
 
         <div className="grid sm:grid-cols-2 gap-4">
           {regularQuests.map((q) => (
-            <QuestCard key={q.id} quest={q} linkBase="/participant/quest" />
+            <QuestCard
+              key={q.id}
+              quest={q}
+              linkBase="/participant/quest"
+              {...getQuestVisual(q)}
+            />
           ))}
         </div>
 

@@ -11,10 +11,10 @@ import {
 export type TaskType = 'image' | 'video' | 'text' | 'url';
 export type StableTokenSymbol = 'USDC' | 'EURC';
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
-export type ValidationStage = 'deterministic' | 'ai' | 'decision';
+export type ValidationStage = 'deterministic' | 'ai' | 'manual' | 'decision';
 export type PayoutStatus = 'pending' | 'claimable' | 'processing' | 'paid' | 'n/a';
 export type ReviewActorType = 'automation' | 'client' | 'operator';
-export type DecisionSource = 'deterministic' | 'genlayer' | 'client-fallback' | 'operator-fallback';
+export type DecisionSource = 'deterministic' | 'genlayer' | 'manual-review' | 'client-fallback' | 'operator-fallback';
 export type QuestStatus = 'draft' | 'pending_approval' | 'scheduled' | 'active' | 'completed' | 'terminated';
 
 export interface SubmissionEvidence {
@@ -200,6 +200,25 @@ function addDays(dateIso: string, days: number) {
   const date = new Date(dateIso);
   date.setDate(date.getDate() + days);
   return date.toISOString();
+}
+
+function getPendingValidationStage(reviewMethod: ReviewMethod): ValidationStage {
+  return reviewMethod === 'manual' ? 'manual' : 'ai';
+}
+
+export function submissionNeedsCreatorReview(quest: Quest, submission: Submission) {
+  if (submission.status !== 'pending') {
+    return false;
+  }
+
+  return quest.reviewMethod === 'manual' || Boolean(submission.requiresFallbackReview);
+}
+
+export function getQuestSlotsLeft(quest: Quest) {
+  const budgetSlots = Number(BigInt(quest.budgetRemainingUnits) / BigInt(quest.rewardPerSubmissionUnits));
+  const participantSlots = Math.max(quest.maxParticipants - quest.currentParticipants, 0);
+
+  return Math.max(0, Math.min(participantSlots, budgetSlots));
 }
 
 function parseRequiredDate(value: string, label: string) {
@@ -389,23 +408,12 @@ function normalizeQuestStatus(quest: Quest, submissions: Submission[]) {
   const now = new Date();
   const startAt = new Date(quest.startDate);
   const endAt = new Date(quest.endDate);
-  const participantCount = getQuestParticipantCount(quest.id, submissions);
-  const approvedRewardUnits = submissions
-    .filter((submission) => submission.questId === quest.id && submission.status === 'approved')
+  const paidRewardUnits = submissions
+    .filter((submission) => submission.questId === quest.id && submission.payoutStatus === 'paid')
     .reduce((sum, submission) => sum + BigInt(submission.rewardUnits), 0n);
-  const budgetRemainingUnits = BigInt(quest.totalBudgetUnits) - approvedRewardUnits;
+  const budgetRemainingUnits = BigInt(quest.totalBudgetUnits) - paidRewardUnits;
 
-  const questSubs = submissions.filter((s) => s.questId === quest.id);
-  const hasPendingSubmissions = questSubs.some((s) => s.status === 'pending');
-  const allRewardsClaimed = questSubs
-    .filter((s) => s.status === 'approved')
-    .every((s) => s.payoutStatus === 'paid');
-
-  if (endAt <= now || participantCount >= quest.maxParticipants || budgetRemainingUnits < BigInt(quest.rewardPerSubmissionUnits)) {
-    // Don't mark as completed if there are pending submissions or unclaimed rewards
-    if (hasPendingSubmissions || (!allRewardsClaimed && questSubs.some((s) => s.status === 'approved'))) {
-      return 'active' as const;
-    }
+  if (endAt <= now || budgetRemainingUnits < BigInt(quest.rewardPerSubmissionUnits)) {
     return 'completed' as const;
   }
 
@@ -419,11 +427,12 @@ function normalizeQuestStatus(quest: Quest, submissions: Submission[]) {
 function buildQuestAmountSnapshot(quest: Quest, submissions: Submission[]) {
   const relevant = submissions.filter((submission) => submission.questId === quest.id);
   const approved = relevant.filter((submission) => submission.status === 'approved');
-  const payoutTotalUnits = approved.reduce((sum, submission) => sum + BigInt(submission.rewardUnits), 0n);
+  const paid = relevant.filter((submission) => submission.payoutStatus === 'paid');
+  const payoutTotalUnits = paid.reduce((sum, submission) => sum + BigInt(submission.rewardUnits), 0n);
   const budgetRemainingUnits = BigInt(quest.totalBudgetUnits) - payoutTotalUnits;
 
   return {
-    currentParticipants: getQuestParticipantCount(quest.id, submissions),
+    currentParticipants: paid.length,
     submissionCount: relevant.length,
     approvalRate: relevant.length > 0 ? Math.round((approved.length / relevant.length) * 100) : 0,
     payoutTotalUnits: payoutTotalUnits.toString(),
@@ -728,21 +737,11 @@ export function validateSubmission(quest: Quest, payload: SubmissionInput, exist
     };
   }
 
-  const participantCount = getQuestParticipantCount(quest.id, existingSubmissions);
-  if (participantCount >= quest.maxParticipants) {
-    return {
-      status: 'rejected' as const,
-      validationStage: 'deterministic' as const,
-      rejectionReason: 'Quest capacity has been reached.',
-      payoutStatus: 'n/a' as const,
-    };
-  }
-
-  const approvedRewardUnits = relevant
-    .filter((submission) => submission.status === 'approved')
+  const paidRewardUnits = relevant
+    .filter((submission) => submission.payoutStatus === 'paid')
     .reduce((sum, submission) => sum + BigInt(submission.rewardUnits), 0n);
 
-  if (approvedRewardUnits + BigInt(quest.rewardPerSubmissionUnits) > BigInt(quest.totalBudgetUnits)) {
+  if (paidRewardUnits + BigInt(quest.rewardPerSubmissionUnits) > BigInt(quest.totalBudgetUnits)) {
     return {
       status: 'rejected' as const,
       validationStage: 'deterministic' as const,
@@ -828,7 +827,7 @@ export function validateSubmission(quest: Quest, payload: SubmissionInput, exist
 
   return {
     status: 'pending' as const,
-    validationStage: 'ai' as const,
+    validationStage: getPendingValidationStage(quest.reviewMethod),
     payoutStatus: 'pending' as const,
   };
 }
@@ -853,8 +852,13 @@ export function createSubmissionRecord(quest: Quest, payload: SubmissionInput, e
     reward: quest.rewardPerSubmission,
     rewardUnits: quest.rewardPerSubmissionUnits,
     rewardTokenSymbol: quest.rewardTokenSymbol,
-    requiresFallbackReview: false,
-    decisionSource: assessment.validationStage === 'deterministic' ? 'deterministic' : 'genlayer',
+    requiresFallbackReview: assessment.validationStage === 'manual',
+    decisionSource:
+      assessment.validationStage === 'deterministic'
+        ? 'deterministic'
+        : assessment.validationStage === 'manual'
+          ? 'manual-review'
+          : 'genlayer',
     reviewedByType: assessment.status === 'pending' ? undefined : 'automation',
     reviewedAt: assessment.status === 'pending' ? undefined : nowIso,
   };

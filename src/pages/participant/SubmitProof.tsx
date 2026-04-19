@@ -59,7 +59,6 @@ export default function SubmitProof() {
             imageUrls: taskKind === 'image' && imageUrls.length > 0 ? imageUrls : undefined,
           },
     });
-    await new Promise((r) => setTimeout(r, 400));
     setIsSubmitting(false);
     navigate('/participant/dashboard');
   };

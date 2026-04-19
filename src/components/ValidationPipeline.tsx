@@ -1,18 +1,45 @@
 import { Check, X, Loader2, Circle } from 'lucide-react';
+import type { ReviewMethod } from '@/lib/types/platform';
 import type { ValidationStage, SubmissionStatus } from '@/lib/quest-arena';
 
 interface Props {
   stage: ValidationStage;
   status: SubmissionStatus;
+  reviewMethod?: ReviewMethod;
+  requiresFallbackReview?: boolean;
 }
 
-const stages: { key: ValidationStage; label: string }[] = [
-  { key: 'deterministic', label: 'Format Checks' },
-  { key: 'ai', label: 'AI Validation' },
-  { key: 'decision', label: 'Decision' },
-];
+function getStages(
+  reviewMethod: ReviewMethod = 'automated',
+  requiresFallbackReview = false,
+  stage: ValidationStage = 'deterministic',
+) {
+  if (reviewMethod === 'manual') {
+    return [
+      { key: 'deterministic', label: 'Format Checks' },
+      { key: 'manual', label: 'Creator Review' },
+      { key: 'decision', label: 'Decision' },
+    ] satisfies { key: ValidationStage; label: string }[];
+  }
 
-export default function ValidationPipeline({ stage, status }: Props) {
+  if (reviewMethod === 'both' || requiresFallbackReview || stage === 'manual') {
+    return [
+      { key: 'deterministic', label: 'Format Checks' },
+      { key: 'ai', label: 'AI Validation' },
+      { key: 'manual', label: 'Creator Review' },
+      { key: 'decision', label: 'Decision' },
+    ] satisfies { key: ValidationStage; label: string }[];
+  }
+
+  return [
+    { key: 'deterministic', label: 'Format Checks' },
+    { key: 'ai', label: 'AI Validation' },
+    { key: 'decision', label: 'Decision' },
+  ] satisfies { key: ValidationStage; label: string }[];
+}
+
+export default function ValidationPipeline({ stage, status, reviewMethod = 'automated', requiresFallbackReview = false }: Props) {
+  const stages = getStages(reviewMethod, requiresFallbackReview, stage);
   const stageIndex = stages.findIndex((s) => s.key === stage);
 
   return (

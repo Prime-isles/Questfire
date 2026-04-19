@@ -81,7 +81,7 @@ function describeRoute(
 
 export default function MySubmissions() {
   const navigate = useNavigate();
-  const { submissions, claimSubmissionReward } = useQuestArena();
+  const { submissions, claimSubmissionReward, getQuest } = useQuestArena();
   const { address } = useWallet();
   const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
   const allSubs = submissions.filter((s) => s.participantAddress === participantAddress);
@@ -100,6 +100,7 @@ export default function MySubmissions() {
     <CampLayout title="Active Submissions">
       <div className="space-y-3 sm:space-y-4 max-w-2xl mx-auto">
         {activeSubs.map((s) => {
+          const quest = getQuest(s.questId);
           const destinationChainId = Number(routeTargetById[s.id] ?? appEnv.arc.chainId);
           const payoutTokenSymbol = payoutTokenById[s.id] ?? s.rewardTokenSymbol;
           const route = describeRoute(s.rewardTokenSymbol, destinationChainId, payoutTokenSymbol);
@@ -120,12 +121,21 @@ export default function MySubmissions() {
                 </div>
               </div>
 
-              <ValidationPipeline stage={s.validationStage} status={s.status} />
+              <ValidationPipeline
+                stage={s.validationStage}
+                status={s.status}
+                reviewMethod={quest?.reviewMethod}
+                requiresFallbackReview={s.requiresFallbackReview}
+              />
 
-              {s.requiresFallbackReview && (
+              {s.status === 'pending' && (
                 <div className="paper-card p-3">
                   <p className="text-sm font-body text-muted-foreground">
-                    Awaiting manual review.
+                    {quest?.reviewMethod === 'manual'
+                      ? 'Awaiting creator review.'
+                      : s.requiresFallbackReview
+                        ? 'GenLayer requested manual review before payout can be approved.'
+                        : 'Submission is under AI validation.'}
                   </p>
                 </div>
               )}

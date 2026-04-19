@@ -34,6 +34,8 @@ you are to follow according to my plan, don't ever try to minimize instead tell 
 - Destination-side funding auto-executes through `QuestFundingRouter` without a backend executor in the normal path
 - Full protocol upgrade from "bridge then backend finalizes funding" to "bridge and funding assignment are one destination-side CCTP flow"
 - Replay-safe, message-safe contract handling for custom funding payloads
+- Creator-authorized manual claim approvals for escrow, so manual-review quests are approved by the quest owner or authorized space reviewer instead of a generic platform operator
+- Creator-signed approval relay flow where the backend relays a creator or space-moderator approval to escrow while the contract verifies quest-scoped review authority
 - Foundation for deeper cross-chain payout automation beyond the current relayed model
 
 ### UI Notes

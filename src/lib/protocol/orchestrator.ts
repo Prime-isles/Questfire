@@ -459,13 +459,13 @@ export function applyHybridSnapshot(submission: Submission, snapshot?: HybridSub
     return {
       ...submission,
       status: 'pending',
-      validationStage: 'ai',
+      validationStage: 'manual',
       payoutStatus: 'pending',
       rejectionReason: snapshot.decisionReason ?? submission.rejectionReason,
       rewardUnits: submission.rewardUnits,
       rewardTokenSymbol: submission.rewardTokenSymbol,
       requiresFallbackReview: true,
-      decisionSource: submission.decisionSource ?? 'genlayer',
+      decisionSource: snapshot.decisionSource ?? submission.decisionSource ?? 'manual-review',
       verificationReference: snapshot.jobId,
       verificationTxHash: snapshot.genlayerTxHash,
     };

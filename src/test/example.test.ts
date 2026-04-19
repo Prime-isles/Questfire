@@ -11,6 +11,7 @@ import {
 } from '@/lib/quest-arena';
 import { isHybridRuntimeConfigured } from '@/lib/env';
 import { buildQuestVerificationSpec } from '@/lib/protocol/orchestrator';
+import { applyHybridSnapshot } from '@/lib/protocol/orchestrator';
 import { createQuestArenaRuntime } from '@/lib/protocol/runtime';
 
 function createBaseQuestDraft(overrides: Partial<Parameters<typeof createQuestFromDraft>[0]> = {}) {
@@ -42,6 +43,7 @@ describe('quest arena engine', () => {
   it('keeps valid text submissions in the GenLayer review path', () => {
     const quest = createQuestFromDraft(createBaseQuestDraft({
       title: 'Story Quest',
+      reviewMethod: 'automated',
       textMinimumWords: 3,
     }), '0xclient', '2026-04-01T09:00:00.000Z');
 
@@ -58,6 +60,28 @@ describe('quest arena engine', () => {
 
     expect(result.status).toBe('pending');
     expect(result.validationStage).toBe('ai');
+  });
+
+  it('routes manual-review quests straight into creator review', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Manual Review Quest',
+      reviewMethod: 'manual',
+      textMinimumWords: 3,
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const activeQuest = { ...quest, fundedAt: '2026-04-01T09:05:00.000Z', status: 'active' as const };
+
+    const result = validateSubmission(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xparticipant',
+      evidence: {
+        type: 'text',
+        text: 'This manual review proof passes validation.',
+      },
+    }, [], '2026-04-02T10:00:00.000Z');
+
+    expect(result.status).toBe('pending');
+    expect(result.validationStage).toBe('manual');
   });
 
   it('builds URL quest specs that tell the verifier to fetch the submitted page', () => {
@@ -109,10 +133,45 @@ describe('quest arena engine', () => {
     expect(retry.status).toBe('pending');
   });
 
+  it('does not treat target winners as a submit-cap before payout is actually claimed', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Open Bounty Quest',
+      taskType: 'url',
+      reviewMethod: 'automated',
+      rewardPerSubmission: '25',
+      maxParticipants: 1,
+      totalBudget: '250',
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const activeQuest = { ...quest, fundedAt: '2026-04-01T09:05:00.000Z', status: 'active' as const };
+    const existing = createSubmissionRecord(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xwinner',
+      evidence: {
+        type: 'url',
+        url: 'https://example.com/already-approved',
+      },
+    }, [], '2026-04-02T10:00:00.000Z');
+    const approved = applySubmissionDecision(existing, 'approved', '2026-04-02T10:10:00.000Z');
+
+    const result = validateSubmission(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xnext-user',
+      evidence: {
+        type: 'url',
+        url: 'https://example.com/still-open',
+      },
+    }, [approved], '2026-04-02T10:20:00.000Z');
+
+    expect(result.status).toBe('pending');
+    expect(result.validationStage).toBe('ai');
+  });
+
   it('accepts Arc transaction hashes as first-class evidence for image quests', () => {
     const quest = createQuestFromDraft(createBaseQuestDraft({
       title: 'Arc Onchain Quest',
       taskType: 'image',
+      reviewMethod: 'automated',
       rewardPerSubmission: '25',
       maxParticipants: 5,
       maxAttemptsPerParticipant: 2,
@@ -133,7 +192,7 @@ describe('quest arena engine', () => {
     expect(result.validationStage).toBe('ai');
   });
 
-  it('recomputes quest metrics after manual approval', () => {
+  it('recomputes quest metrics after manual approval without consuming bounty budget before claim', () => {
     const quest = createQuestFromDraft(createBaseQuestDraft({
       title: 'URL Quest',
       taskType: 'url',
@@ -156,9 +215,97 @@ describe('quest arena engine', () => {
     const hydratedQuest = deriveQuestMetrics(activeQuest, [approved]);
 
     expect(hydratedQuest.submissionCount).toBe(1);
-    expect(hydratedQuest.payoutTotal).toBe(50);
-    expect(hydratedQuest.budgetRemaining).toBe(450);
+    expect(hydratedQuest.payoutTotal).toBe(0);
+    expect(hydratedQuest.budgetRemaining).toBe(500);
     expect(hydratedQuest.approvalRate).toBe(100);
+  });
+
+  it('keeps a quest active after approval until payout is actually claimed', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Claim Race Quest',
+      taskType: 'url',
+      reviewMethod: 'automated',
+      rewardPerSubmission: '50',
+      maxParticipants: 1,
+      totalBudget: '50',
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const activeQuest = { ...quest, fundedAt: '2026-04-01T09:05:00.000Z', status: 'active' as const };
+    const pending = createSubmissionRecord(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xparticipant',
+      evidence: {
+        type: 'url',
+        url: 'https://example.com/proof',
+      },
+    }, [], '2026-04-02T10:00:00.000Z');
+    const approved = applySubmissionDecision(pending, 'approved', '2026-04-02T11:00:00.000Z');
+
+    const hydratedQuest = deriveQuestMetrics(activeQuest, [approved]);
+
+    expect(hydratedQuest.status).toBe('active');
+    expect(hydratedQuest.budgetRemaining).toBe(50);
+  });
+
+  it('completes a quest once claimed payouts exhaust the bounty budget', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Exhausted Bounty Quest',
+      taskType: 'url',
+      reviewMethod: 'automated',
+      rewardPerSubmission: '50',
+      maxParticipants: 1,
+      totalBudget: '50',
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const activeQuest = { ...quest, fundedAt: '2026-04-01T09:05:00.000Z', status: 'active' as const };
+    const pending = createSubmissionRecord(activeQuest, {
+      questId: activeQuest.id,
+      participantAddress: '0xparticipant',
+      evidence: {
+        type: 'url',
+        url: 'https://example.com/proof',
+      },
+    }, [], '2026-04-02T10:00:00.000Z');
+    const approved = {
+      ...applySubmissionDecision(pending, 'approved', '2026-04-02T11:00:00.000Z'),
+      payoutStatus: 'paid' as const,
+    };
+
+    const hydratedQuest = deriveQuestMetrics(activeQuest, [approved]);
+
+    expect(hydratedQuest.status).toBe('completed');
+    expect(hydratedQuest.budgetRemaining).toBe(0);
+  });
+
+  it('moves hybrid manual-review snapshots into the creator review stage', () => {
+    const quest = createQuestFromDraft(createBaseQuestDraft({
+      title: 'Hybrid Manual Queue Quest',
+    }), '0xclient', '2026-04-01T09:00:00.000Z');
+
+    const pending = createSubmissionRecord({
+      ...quest,
+      fundedAt: '2026-04-01T09:05:00.000Z',
+      status: 'active' as const,
+    }, {
+      questId: quest.id,
+      participantAddress: '0xparticipant',
+      evidence: {
+        type: 'text',
+        text: 'Evidence for escalation handling.',
+      },
+    }, [], '2026-04-02T10:00:00.000Z');
+
+    const updated = applyHybridSnapshot(pending, {
+      submissionId: pending.id,
+      jobId: 'job_123',
+      status: 'manual-review',
+      attempts: 1,
+      genlayerTxHash: '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      updatedAt: '2026-04-02T10:05:00.000Z',
+    });
+
+    expect(updated.validationStage).toBe('manual');
+    expect(updated.requiresFallbackReview).toBe(true);
   });
 
   it('produces Arc funding quotes through the runtime adapter', () => {

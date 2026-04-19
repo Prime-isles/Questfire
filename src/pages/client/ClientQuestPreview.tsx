@@ -2,6 +2,7 @@ import { useParams } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { ImageIcon, Video, Link2, FileText, Users, Clock, Coins, Calendar, Eye } from 'lucide-react';
+import { getQuestSlotsLeft } from '@/lib/quest-arena';
 
 const typeIcons = { image: ImageIcon, video: Video, url: Link2, text: FileText };
 
@@ -15,7 +16,7 @@ export default function ClientQuestPreview() {
   }
 
   const Icon = typeIcons[quest.taskType];
-  const slotsLeft = quest.maxParticipants - quest.currentParticipants;
+  const slotsLeft = getQuestSlotsLeft(quest);
   const questSubs = submissions.filter((s) => s.questId === quest.id);
   const approvedCount = questSubs.filter((s) => s.status === 'approved').length;
   const pendingCount = questSubs.filter((s) => s.status === 'pending').length;
@@ -58,7 +59,7 @@ export default function ClientQuestPreview() {
               <Users className="w-4 h-4 sm:w-5 sm:h-5 text-sage flex-shrink-0" />
               <div className="min-w-0">
                 <p className="text-xs text-muted-foreground font-body">Slots Left</p>
-                <p className="font-heading font-bold text-foreground text-sm sm:text-base">{slotsLeft} / {quest.maxParticipants}</p>
+                <p className="font-heading font-bold text-foreground text-sm sm:text-base">{slotsLeft}</p>
               </div>
             </div>
             <div className="paper-card p-3 sm:p-4 flex items-center gap-2 sm:gap-3">

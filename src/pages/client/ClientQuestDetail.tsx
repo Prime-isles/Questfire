@@ -4,7 +4,7 @@ import CampLayout from '@/components/CampLayout';
 import ValidationPipeline from '@/components/ValidationPipeline';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
-import { DEFAULT_CLIENT_ADDRESS, resolveActorAddress, describeSubmissionEvidence } from '@/lib/quest-arena';
+import { DEFAULT_CLIENT_ADDRESS, resolveActorAddress, describeSubmissionEvidence, submissionNeedsCreatorReview } from '@/lib/quest-arena';
 import { ImageIcon, Link2, FileText, Users, Clock, Coins, Calendar, CheckCircle, XCircle, Loader2 } from 'lucide-react';
 
 const typeIcons = { image: ImageIcon, video: FileText, url: Link2, text: FileText };
@@ -78,6 +78,13 @@ export default function ClientQuestDetail() {
               </button>
             )}
           </div>
+          <p className="text-xs text-muted-foreground font-body mb-4">
+            {quest.reviewMethod === 'manual'
+              ? 'Valid submissions go straight to the quest creator for approval. The backend then materializes the approval on Arc.'
+              : quest.reviewMethod === 'both'
+                ? 'GenLayer evaluates first. If the result needs human judgment, the quest creator finishes the review before payout is authorized on Arc.'
+                : 'GenLayer evaluates submissions first. Approved results are later materialized into Arc claim approval by the backend.'}
+          </p>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="paper-card p-3 text-center">
@@ -158,10 +165,24 @@ export default function ClientQuestDetail() {
                   Evidence: <span className="text-foreground">{describeSubmissionEvidence(s.evidence)}</span>
                 </div>
 
-                <ValidationPipeline stage={s.validationStage} status={s.status} />
+                <ValidationPipeline
+                  stage={s.validationStage}
+                  status={s.status}
+                  reviewMethod={quest.reviewMethod}
+                  requiresFallbackReview={s.requiresFallbackReview}
+                />
 
-                {/* Manual review actions for pending submissions */}
                 {s.status === 'pending' && (
+                  <p className="text-xs text-muted-foreground font-body">
+                    {quest.reviewMethod === 'manual'
+                      ? 'Waiting for creator review.'
+                      : s.requiresFallbackReview
+                        ? 'GenLayer requested creator review before Questfire can authorize payout.'
+                        : 'Currently under AI validation.'}
+                  </p>
+                )}
+
+                {submissionNeedsCreatorReview(quest, s) && (
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleDecision(s.id, 'approved')}

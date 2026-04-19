@@ -259,12 +259,16 @@ export default function ClientDashboard() {
         )}
       </div>
 
-      {fallbackModeEnabled && fallbackQueue.length > 0 && (
+      {fallbackQueue.length > 0 && (
         <div className="wood-card p-4 sm:p-5 mt-6 space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
-              <h3 className="text-base sm:text-lg font-heading font-bold text-foreground">Manual Review</h3>
-              <p className="text-sm font-body text-muted-foreground">Review flagged submissions.</p>
+              <h3 className="text-base sm:text-lg font-heading font-bold text-foreground">Creator Review Queue</h3>
+              <p className="text-sm font-body text-muted-foreground">
+                {fallbackModeEnabled
+                  ? 'Review manual-review submissions and AI escalations for your quests.'
+                  : 'Review submissions for quests that need creator approval.'}
+              </p>
             </div>
             <span className="badge-wooden text-xs">{fallbackQueue.length} queued</span>
           </div>

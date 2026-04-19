@@ -53,7 +53,12 @@ function buildSubmissionFromDecision(
     rewardUnits: request.quest.rewardPerSubmissionUnits,
     rewardTokenSymbol: request.quest.rewardTokenSymbol,
     requiresFallbackReview: false,
-    decisionSource: decision.verificationSource === 'deterministic' ? 'deterministic' : 'genlayer',
+    decisionSource:
+      decision.verificationSource === 'deterministic'
+        ? 'deterministic'
+        : decision.verificationSource === 'manual'
+          ? 'manual-review'
+          : 'genlayer',
     reviewedByType: decision.status === 'pending' ? undefined : 'automation',
     reviewedAt: decision.status === 'pending' ? undefined : request.nowIso,
     verificationReference: decision.reference,

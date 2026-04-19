@@ -1,10 +1,93 @@
 import { ExecutionResult, TransactionStatus } from 'genlayer-js/types';
+import { buildQuestVerificationSpec } from '../../src/lib/protocol/orchestrator.js';
 import { readArcDeployment, readGenLayerDeployment } from '../lib/deployments.js';
 import { resolveRequiredWorkerEnv, scriptEnv } from '../lib/env.js';
-import { readSubmissionResult, waitForGenLayerAccepted } from '../lib/genlayer.js';
+import {
+  readRegisteredQuest,
+  readSubmissionResult,
+  registerQuestSpec,
+  submitVerificationRequest,
+  waitForGenLayerAccepted,
+} from '../lib/genlayer.js';
+import { enrichSubmissionPayloadForVerification } from '../server/evidence-enrichment.js';
+import { readPublishedQuests } from '../server/state.js';
 import { readJobs, writeJobs, type HybridVerificationJob } from '../lib/job-store.js';
 
+const ZERO_HASH = '0x0000000000000000000000000000000000000000000000000000000000000000';
+
+async function queueGenLayerDispatch(job: HybridVerificationJob): Promise<HybridVerificationJob> {
+  const env = resolveRequiredWorkerEnv();
+  const quest = (await readPublishedQuests()).find((entry) => entry.id === job.questId);
+  if (!quest) {
+    return {
+      ...job,
+      status: 'failed',
+      finalizedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      notes: `Published quest not found for ${job.questId}.`,
+    } satisfies HybridVerificationJob;
+  }
+
+  const spec = buildQuestVerificationSpec(quest);
+  const expected = JSON.stringify({
+    title: spec.title,
+    objective: spec.objective,
+    acceptance_criteria: spec.acceptanceCriteria,
+    verification_guidance: spec.verificationGuidance,
+    evidence_type: spec.evidenceType,
+    brand_context: spec.brandContext,
+    reward_token_symbol: spec.rewardTokenSymbol,
+    start_at: spec.startAt,
+    end_at: spec.endAt,
+    max_attempts_per_participant: spec.maxAttemptsPerParticipant,
+    text_minimum_words: spec.textMinimumWords,
+    text_maximum_words: spec.textMaximumWords,
+  });
+
+  const existing = await readRegisteredQuest({
+    verifierAddress: job.genlayerVerifierAddress,
+    questId: job.questId,
+    privateKey: env.genlayerPrivateKey,
+  }).catch(() => '');
+
+  if (existing !== expected) {
+    await registerQuestSpec({
+      privateKey: env.genlayerPrivateKey,
+      verifierAddress: job.genlayerVerifierAddress,
+      quest: spec,
+    });
+  }
+
+  const enrichedPayload = await enrichSubmissionPayloadForVerification(job.submissionPayloadJson);
+  const { txHash } = await submitVerificationRequest({
+    privateKey: env.genlayerPrivateKey,
+    verifierAddress: job.genlayerVerifierAddress,
+    submissionId: job.submissionId,
+    questId: job.questId,
+    participantAddress: job.participantAddress,
+    submissionPayloadJson: enrichedPayload,
+  });
+
+  return {
+    ...job,
+    submissionPayloadJson: enrichedPayload,
+    genlayerTxHash: txHash,
+    updatedAt: new Date().toISOString(),
+    notes: 'Submission dispatched from QuestFire queue to GenLayer.',
+  } satisfies HybridVerificationJob;
+}
+
 async function processJob(job: HybridVerificationJob): Promise<HybridVerificationJob> {
+  if (job.status === 'submitted' && job.genlayerTxHash === ZERO_HASH) {
+    return queueGenLayerDispatch(job).catch((error) => ({
+      ...job,
+      status: 'failed',
+      updatedAt: new Date().toISOString(),
+      finalizedAt: new Date().toISOString(),
+      notes: error instanceof Error ? error.message : 'Queued GenLayer dispatch failed.',
+    } satisfies HybridVerificationJob));
+  }
+
   const env = resolveRequiredWorkerEnv();
   const receipt = await waitForGenLayerAccepted({
     privateKey: env.genlayerPrivateKey,
@@ -89,6 +172,7 @@ async function reconcileOnce() {
   console.log(JSON.stringify({
     processedJobs: updatedJobs.length,
     pendingJobs: updatedJobs.filter((job) => job.status === 'submitted').length,
+    queuedJobs: updatedJobs.filter((job) => job.status === 'submitted' && job.genlayerTxHash === ZERO_HASH).length,
     paidJobs: updatedJobs.filter((job) => job.status === 'paid').length,
     claimableJobs: updatedJobs.filter((job) => job.status === 'finalized-approved').length,
     manualReviewJobs: updatedJobs.filter((job) => job.status === 'manual-review').length,

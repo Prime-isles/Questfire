@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { ImageIcon, Video, Link2, FileText, Users, Clock, Coins } from 'lucide-react';
-import type { Quest } from '@/lib/quest-arena';
+import { getQuestSlotsLeft, type Quest } from '@/lib/quest-arena';
 
 const typeIcons = {
   image: ImageIcon,
@@ -30,21 +30,41 @@ export default function QuestCard({
   linkBase,
   linkTo,
   extraActions,
+  imageUrl,
+  imageAlt,
+  imageLabel,
 }: {
   quest: Quest;
   linkBase: string;
   linkTo?: string;
   extraActions?: React.ReactNode;
+  imageUrl?: string;
+  imageAlt?: string;
+  imageLabel?: string;
 }) {
   const navigate = useNavigate();
   const Icon = typeIcons[quest.taskType];
-  const slotsLeft = quest.maxParticipants - quest.currentParticipants;
+  const slotsLeft = getQuestSlotsLeft(quest);
 
   return (
     <button
       onClick={() => navigate(linkTo ?? `${linkBase}/${quest.id}`)}
       className="wood-card p-4 sm:p-5 text-left w-full hover:shadow-xl hover:-translate-y-1 active:translate-y-0 active:scale-[0.99] group"
     >
+      {imageUrl && (
+        <div className="relative mb-4 overflow-hidden rounded-xl border border-border bg-muted">
+          <img
+            src={imageUrl}
+            alt={imageAlt ?? quest.title}
+            className="h-32 w-full object-cover"
+          />
+          {imageLabel && (
+            <span className="absolute left-2 top-2 rounded-md bg-background/85 px-2 py-1 text-[11px] font-heading font-semibold text-foreground backdrop-blur">
+              {imageLabel}
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex items-start justify-between mb-3">
         <div className="flex items-center gap-2">
           <div className="p-1.5 sm:p-2 rounded-lg bg-sage-light text-sage">
@@ -95,7 +115,7 @@ export default function QuestCard({
         </span>
         <span className="flex items-center gap-1">
           <Users className="w-3.5 h-3.5" />
-          {slotsLeft > 0 ? `${slotsLeft} slots` : 'Full'}
+          {slotsLeft} slots left
         </span>
         <span className="flex items-center gap-1">
           <Clock className="w-3.5 h-3.5" />

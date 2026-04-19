@@ -29,7 +29,6 @@ import {
   upsertPublishedQuest,
   updatePublishedQuest,
 } from './state.js';
-import { enrichSubmissionPayloadForVerification } from './evidence-enrichment.js';
 import type { HybridVerificationJob } from '../lib/job-store.js';
 import type { FundingIntentRecord, PayoutIntentRecord } from '../lib/intent-store.js';
 
@@ -37,6 +36,7 @@ const questActivationInFlight = new Set<string>();
 const QUEST_APPROVAL_GRACE_PERIOD_MS = 15_000;
 const REQUEST_DRIVEN_RECONCILE_LIMIT = 20;
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const ZERO_HASH = '0x0000000000000000000000000000000000000000000000000000000000000000';
 
 async function loadGenLayerRuntime() {
   const [
@@ -267,19 +267,10 @@ async function validateSubmissionForSponsoredGenLayer(quest: Quest, payload: Sub
     throw new Error(`Maximum retry count reached for this quest. Allowed attempts: ${quest.maxAttemptsPerParticipant}.`);
   }
 
-  const activeParticipantCount = new Set(
-    questJobs
-      .filter((job) => ['submitted', 'manual-review', 'finalized-approved', 'paid'].includes(job.status))
-      .map((job) => job.participantAddress.toLowerCase()),
-  ).size;
-  if (activeParticipantCount >= quest.maxParticipants) {
-    throw new Error('Quest capacity has been reached.');
-  }
-
-  const approvedRewardUnits = questJobs
-    .filter((job) => job.status === 'finalized-approved' || job.status === 'paid')
+  const paidRewardUnits = questJobs
+    .filter((job) => job.status === 'paid')
     .reduce((sum, job) => sum + BigInt(job.rewardAmountUnits), 0n);
-  if (approvedRewardUnits + BigInt(quest.rewardPerSubmissionUnits) > BigInt(quest.totalBudgetUnits)) {
+  if (paidRewardUnits + BigInt(quest.rewardPerSubmissionUnits) > BigInt(quest.totalBudgetUnits)) {
     throw new Error('Quest budget is exhausted.');
   }
 
@@ -385,6 +376,9 @@ async function ensureQuestRegistered(payload: RegisterQuestPayload) {
 
 function canAttemptDecisionRefresh(job: HybridVerificationJob) {
   if (job.status === 'submitted') {
+    if (job.genlayerTxHash === ZERO_HASH) {
+      return false;
+    }
     return true;
   }
 
@@ -574,17 +568,9 @@ async function handleCancelQuest(request: IncomingMessage, response: ServerRespo
 }
 
 async function handleSubmitVerification(request: IncomingMessage, response: ServerResponse) {
-  if (!scriptEnv.genlayer.privateKey) {
-    throw new Error('GENLAYER_PRIVATE_KEY is required to submit verification jobs.');
-  }
-
   const arcDeployment = readArcDeployment();
-  const genlayerDeployment = readGenLayerDeployment();
   if (!arcDeployment) {
     throw new Error('Arc escrow deployment not found. Run pnpm arc:deploy:escrow first.');
-  }
-  if (!genlayerDeployment) {
-    throw new Error('GenLayer verifier deployment not found. Run pnpm genlayer:deploy:verifier first.');
   }
 
   const payload = await readBody<SubmitVerificationPayload>(request);
@@ -596,10 +582,6 @@ async function handleSubmitVerification(request: IncomingMessage, response: Serv
 
   await verifyParticipantSubmissionSignature(payload);
   await validateSubmissionForSponsoredGenLayer(quest, payload);
-  await ensureQuestRegistered({ quest: buildQuestVerificationSpec(quest) });
-
-  const { submitVerificationRequest } = await loadGenLayerRuntime();
-  const verificationPayloadJson = await enrichSubmissionPayloadForVerification(submissionIntent.submissionPayloadJson);
 
   const existing = await findJobBySubmissionId(submissionIntent.submissionId);
   if (existing) {
@@ -612,14 +594,44 @@ async function handleSubmitVerification(request: IncomingMessage, response: Serv
     return;
   }
 
-  const { txHash } = await submitVerificationRequest({
-    privateKey: scriptEnv.genlayer.privateKey,
-    verifierAddress: genlayerDeployment.verifierAddress,
-    submissionId: submissionIntent.submissionId,
-    questId: submissionIntent.questId,
-    participantAddress: submissionIntent.participantAddress,
-    submissionPayloadJson: verificationPayloadJson,
-  });
+  const genlayerDeployment = readGenLayerDeployment();
+  if (!genlayerDeployment) {
+    throw new Error('GenLayer verifier deployment not found. Run pnpm genlayer:deploy:verifier first.');
+  }
+
+  if (quest.reviewMethod === 'manual') {
+    const now = new Date().toISOString();
+    const job: HybridVerificationJob = {
+      id: randomUUID(),
+      campaignId: quest.id,
+      questId: quest.id,
+      submissionId: submissionIntent.submissionId,
+      participantAddress: submissionIntent.participantAddress,
+      recipientAddress: submissionIntent.recipientAddress,
+      rewardAmountUnits: quest.rewardPerSubmissionUnits,
+      rewardTokenAddress: quest.rewardTokenAddress,
+      rewardTokenSymbol: quest.rewardTokenSymbol,
+      submissionPayloadJson: submissionIntent.submissionPayloadJson,
+      genlayerTxHash: ZERO_HASH,
+      genlayerVerifierAddress: genlayerDeployment.verifierAddress,
+      arcEscrowAddress: arcDeployment.escrowAddress,
+      status: 'manual-review',
+      attempts: 0,
+      createdAt: now,
+      updatedAt: now,
+      notes: 'Queued directly for creator review because the quest uses manual review.',
+    };
+
+    await upsertJob(job);
+
+    respondJson(response, 200, {
+      jobId: job.id,
+      submissionId: job.submissionId,
+      genlayerTxHash: job.genlayerTxHash,
+      status: job.status,
+    });
+    return;
+  }
 
   const now = new Date().toISOString();
   const job: HybridVerificationJob = {
@@ -632,14 +644,15 @@ async function handleSubmitVerification(request: IncomingMessage, response: Serv
     rewardAmountUnits: quest.rewardPerSubmissionUnits,
     rewardTokenAddress: quest.rewardTokenAddress,
     rewardTokenSymbol: quest.rewardTokenSymbol,
-    submissionPayloadJson: verificationPayloadJson,
-    genlayerTxHash: txHash,
+    submissionPayloadJson: submissionIntent.submissionPayloadJson,
+    genlayerTxHash: ZERO_HASH,
     genlayerVerifierAddress: genlayerDeployment.verifierAddress,
     arcEscrowAddress: arcDeployment.escrowAddress,
     status: 'submitted',
     attempts: 0,
     createdAt: now,
     updatedAt: now,
+    notes: 'Submission accepted by QuestFire and queued for background verification dispatch.',
   };
 
   await upsertJob(job);
@@ -647,7 +660,7 @@ async function handleSubmitVerification(request: IncomingMessage, response: Serv
   respondJson(response, 200, {
     jobId: job.id,
     submissionId: job.submissionId,
-    genlayerTxHash: txHash,
+    genlayerTxHash: job.genlayerTxHash,
     status: job.status,
   });
 }

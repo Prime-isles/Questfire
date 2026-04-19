@@ -35,8 +35,10 @@ function buildLocalDecision(submission: Submission): VerificationDecision {
     verificationSource:
       submission.validationStage === 'decision' || submission.validationStage === 'ai'
         ? 'genlayer'
+        : submission.validationStage === 'manual'
+          ? 'manual'
         : 'deterministic',
-    confidence: submission.status === 'approved' ? 0.9 : submission.status === 'pending' ? 0.6 : 0.95,
+        confidence: submission.status === 'approved' ? 0.9 : submission.status === 'pending' ? 0.6 : 0.95,
   };
 }
 
@@ -145,10 +147,10 @@ export function createHybridGenLayerVerificationAdapter(): GenLayerVerificationA
         status: 'pending',
         validationStage: initialAssessment.validationStage,
         payoutStatus: 'pending',
-        verificationSource: 'genlayer',
+        verificationSource: request.quest.reviewMethod === 'manual' ? 'manual' : 'genlayer',
         reference: orchestratorResult.jobId,
         verificationTxHash: orchestratorResult.genlayerTxHash,
-        confidence: 0.5,
+        confidence: request.quest.reviewMethod === 'manual' ? 1 : 0.5,
       };
     },
     async syncSubmissions(_quests, submissions) {

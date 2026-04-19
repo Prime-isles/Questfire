@@ -242,6 +242,13 @@ export default function CreateQuest() {
                 </label>
               ))}
             </div>
+            <p className="mt-2 text-xs text-muted-foreground font-body">
+              {reviewMethod === 'manual'
+                ? 'Submissions go to the quest creator for approval first. After that, Questfire backend materializes the approval on Arc.'
+                : reviewMethod === 'both'
+                  ? 'GenLayer evaluates first. If human judgment is still needed, the quest creator finishes the review.'
+                  : 'GenLayer evaluates first. The creator does not review unless the submission is escalated.'}
+            </p>
           </div>
 
           <div>
@@ -304,8 +311,11 @@ export default function CreateQuest() {
 
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <div>
-              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Max Participants</label>
+              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Target Winners</label>
               <input type="number" required min={1} value={maxParticipants} onChange={(e) => setMaxParticipants(e.target.value)} placeholder="100" className={inputClass} />
+              <p className="text-xs text-muted-foreground font-body mt-1">
+                Used for reward planning. It does not stop new submissions by itself.
+              </p>
             </div>
             <div>
               <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Retry Attempts</label>

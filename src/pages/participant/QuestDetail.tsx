@@ -3,7 +3,7 @@ import CampLayout from '@/components/CampLayout';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
 import { ImageIcon, Video, Link2, FileText, Users, Clock, Coins, Calendar, Eye } from 'lucide-react';
-import { DEFAULT_CLIENT_ADDRESS, DEFAULT_PARTICIPANT_ADDRESS, getAttemptSummary, resolveActorAddress } from '@/lib/quest-arena';
+import { DEFAULT_CLIENT_ADDRESS, DEFAULT_PARTICIPANT_ADDRESS, getAttemptSummary, getQuestSlotsLeft, resolveActorAddress } from '@/lib/quest-arena';
 
 const typeIcons = { image: ImageIcon, video: Video, url: Link2, text: FileText };
 
@@ -19,11 +19,11 @@ export default function QuestDetail() {
   }
 
   const Icon = typeIcons[quest.taskType];
-  const slotsLeft = quest.maxParticipants - quest.currentParticipants;
   const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
   const clientAddress = resolveActorAddress(address, DEFAULT_CLIENT_ADDRESS);
   const attempts = getAttemptSummary(quest, submissions, participantAddress);
   const isOwnQuest = quest.clientAddress === clientAddress;
+  const slotsLeft = getQuestSlotsLeft(quest);
 
   return (
     <CampLayout>
@@ -63,7 +63,7 @@ export default function QuestDetail() {
               <Users className="w-4 h-4 sm:w-5 sm:h-5 text-sage flex-shrink-0" />
               <div className="min-w-0">
                 <p className="text-xs text-muted-foreground font-body">Slots Left</p>
-                <p className="font-heading font-bold text-foreground text-sm sm:text-base">{slotsLeft} / {quest.maxParticipants}</p>
+                <p className="font-heading font-bold text-foreground text-sm sm:text-base">{slotsLeft}</p>
               </div>
             </div>
             <div className="paper-card p-3 sm:p-4 flex items-center gap-2 sm:gap-3">
@@ -82,6 +82,13 @@ export default function QuestDetail() {
             </div>
             {!isOwnQuest && (
               <>
+                <div className="paper-card p-3 sm:p-4 flex items-center gap-2 sm:gap-3">
+                  <Users className="w-4 h-4 sm:w-5 sm:h-5 text-sage flex-shrink-0" />
+                  <div>
+                    <p className="text-xs text-muted-foreground font-body">Target Winners</p>
+                    <p className="font-heading font-bold text-foreground text-sm sm:text-base">{quest.maxParticipants}</p>
+                  </div>
+                </div>
                 <div className="paper-card p-3 sm:p-4 flex items-center gap-2 sm:gap-3">
                   <Users className="w-4 h-4 sm:w-5 sm:h-5 text-sage flex-shrink-0" />
                   <div>
@@ -108,18 +115,18 @@ export default function QuestDetail() {
             <div className="text-center py-3 rounded-lg bg-muted text-muted-foreground font-body text-sm">
               You cannot participate in your own quest.
             </div>
-          ) : quest.status === 'active' && slotsLeft > 0 ? (
+          ) : quest.status === 'active' ? (
             <button onClick={() => navigate(`/participant/submit/${quest.id}`)} className="btn-camp w-full">
               {'Submit Proof ->'}
             </button>
           ) : (
             <div className="text-center py-3 rounded-lg bg-muted text-muted-foreground font-body text-sm">
-              {slotsLeft === 0
-                ? 'Quest is full'
-                : quest.status === 'scheduled'
-                  ? 'Quest has not started yet'
-                  : quest.status === 'pending_approval'
-                    ? 'Quest approval is pending'
+              {quest.status === 'scheduled'
+                ? 'Quest has not started yet'
+                : quest.status === 'pending_approval'
+                  ? 'Quest approval is pending'
+                  : quest.status === 'completed'
+                    ? 'Quest bounty has been exhausted or ended'
                     : 'Quest is not active'}
             </div>
           )}
