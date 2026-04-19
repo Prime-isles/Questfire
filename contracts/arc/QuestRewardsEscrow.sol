@@ -2,18 +2,24 @@
 pragma solidity ^0.8.24;
 
 interface IERC20 {
+    function balanceOf(address account) external view returns (uint256);
     function transfer(address to, uint256 value) external returns (bool);
     function transferFrom(address from, address to, uint256 value) external returns (bool);
 }
 
 interface IQuestFireRegistry {
+    function identityOfWallet(address wallet) external view returns (uint256);
     function isIdentityOwner(uint256 identityId, address wallet) external view returns (bool);
     function canManageSpace(uint256 spaceId, uint256 identityId) external view returns (bool);
     function isAdmin(address wallet) external view returns (bool);
-    function activateSubscription(uint256 spaceId, uint8 plan, uint64 expiresAt) external;
+    function activateSpacePlan(uint256 spaceId, uint8 plan) external;
+    function downgradeSpacePlan(uint256 spaceId, uint8 plan) external;
 }
 
 contract QuestRewardsEscrow {
+    uint8 public constant SPACE_PLAN_FREE = 0;
+    uint8 public constant SPACE_PLAN_PRO = 1;
+
     enum ReviewMode {
         Manual,
         Automated,
@@ -42,6 +48,13 @@ contract QuestRewardsEscrow {
         Quest,
         Campaign,
         Subscription
+    }
+
+    enum SpacePlanRefundAppealStatus {
+        None,
+        Pending,
+        Rejected,
+        Refunded
     }
 
     struct QuestAccount {
@@ -106,10 +119,33 @@ contract QuestRewardsEscrow {
         uint64 updatedAt;
     }
 
+    struct SpacePlanPayment {
+        address payer;
+        address token;
+        uint256 amount;
+        uint64 paidAt;
+        uint64 refundedAt;
+        bool exists;
+    }
+
+    struct SpacePlanRefundAppeal {
+        uint256 appealId;
+        uint256 spaceId;
+        uint256 requesterIdentityId;
+        address requesterWallet;
+        address refundRecipient;
+        string reason;
+        SpacePlanRefundAppealStatus status;
+        uint64 createdAt;
+        uint64 resolvedAt;
+    }
+
     address public owner;
     address public registry;
     address public claimRouter;
     bool private locked;
+
+    uint256 public nextSpacePlanRefundAppealId = 1;
 
     mapping(address => bool) public allowedStablecoins;
     mapping(address => bool) public treasuryWhitelist;
@@ -121,7 +157,12 @@ contract QuestRewardsEscrow {
     mapping(bytes32 => bool) public rewardedSubmissions;
     mapping(bytes32 => FundingIntent) public fundingIntents;
     mapping(address => uint256) public platformFeesByToken;
-    mapping(address => uint256) public subscriptionFeesByToken;
+    mapping(address => uint256) public spacePlanFeesByToken;
+    mapping(address => uint256) public accountedBalancesByToken;
+    mapping(uint256 => SpacePlanPayment) public spacePlanPaymentsBySpace;
+    mapping(uint256 => SpacePlanRefundAppeal) public spacePlanRefundAppeals;
+    mapping(uint256 => uint256) public activeSpacePlanRefundAppealBySpace;
+    uint256[] private _spacePlanRefundAppealIds;
 
     event OwnerTransferred(address indexed previousOwner, address indexed newOwner);
     event RegistryUpdated(address indexed registry);
@@ -139,11 +180,16 @@ contract QuestRewardsEscrow {
     event CampaignCancelled(bytes32 indexed campaignId, uint256 refundAmount, AccountStatus status);
     event RefundIssued(bytes32 indexed targetId, uint8 indexed targetType, address indexed token, uint256 amount);
     event PlatformFeeWithdrawn(address indexed token, uint256 amount, address indexed to);
-    event SubscriptionFeeWithdrawn(address indexed token, uint256 amount, address indexed to);
+    event SpacePlanFeeWithdrawn(address indexed token, uint256 amount, address indexed to);
     event FundingIntentCreated(bytes32 indexed intentId, bytes32 indexed targetId, uint8 indexed targetType);
     event FundingIntentCompleted(bytes32 indexed intentId, uint256 amountOut);
     event FundingIntentFailed(bytes32 indexed intentId);
-    event SubscriptionFunded(uint256 indexed spaceId, address indexed token, uint256 amount, uint8 plan, uint64 expiresAt);
+    event DirectBridgeFundingAllocated(bytes32 indexed targetId, uint8 indexed targetType, address indexed token, uint256 amount);
+    event SpacePlanFunded(uint256 indexed spaceId, address indexed token, uint256 amount, uint8 plan, address indexed payer);
+    event SpacePlanRefundAppealSubmitted(uint256 indexed appealId, uint256 indexed spaceId, address indexed requester, address refundRecipient);
+    event SpacePlanRefundAppealRejected(uint256 indexed appealId);
+    event SpacePlanRefundAppealApproved(uint256 indexed appealId, address indexed refundRecipient, address indexed token, uint256 amount);
+    event SpacePlanDowngradedByAdmin(uint256 indexed spaceId, uint8 plan);
 
     modifier onlyOwner() {
         require(msg.sender == owner, "NOT_OWNER");
@@ -246,13 +292,27 @@ contract QuestRewardsEscrow {
         require(questId != bytes32(0), "INVALID_QUEST");
         require(_isAllowedStablecoin(token), "TOKEN_NOT_ALLOWED");
         require(!quests[questId].exists, "QUEST_EXISTS");
-        require(budgetAmount > 0, "INVALID_BUDGET");
         require(maxParticipants > 0, "INVALID_MAX_PARTICIPANTS");
         require(rewardPerCompletion > 0, "INVALID_REWARD");
         _validateFundingAuthority(ownerIdentityId, spaceId, msg.sender);
 
-        uint256 total = budgetAmount + platformFeeAmount;
-        require(IERC20(token).transferFrom(msg.sender, address(this), total), "TRANSFER_FAILED");
+        if (campaignId != bytes32(0)) {
+            CampaignAccount storage campaign = campaigns[campaignId];
+            require(campaign.exists, "CAMPAIGN_NOT_FOUND");
+            require(campaign.status != AccountStatus.Cancelled && campaign.status != AccountStatus.Terminated, "CAMPAIGN_CLOSED");
+            require(campaign.ownerIdentityId == ownerIdentityId, "CAMPAIGN_OWNER_MISMATCH");
+            require(campaign.spaceId == spaceId, "CAMPAIGN_SPACE_MISMATCH");
+            require(campaign.fundingToken == token, "CAMPAIGN_TOKEN_MISMATCH");
+            require(budgetAmount == 0, "CAMPAIGN_QUEST_NO_BUDGET");
+            require(platformFeeAmount == 0, "CAMPAIGN_QUEST_NO_FEE");
+        } else {
+            require(budgetAmount > 0, "INVALID_BUDGET");
+
+            uint256 total = budgetAmount + platformFeeAmount;
+            require(IERC20(token).transferFrom(msg.sender, address(this), total), "TRANSFER_FAILED");
+            _recordIncomingFunds(token, total);
+            platformFeesByToken[token] += platformFeeAmount;
+        }
 
         quests[questId] = QuestAccount({
             questId: questId,
@@ -274,7 +334,6 @@ contract QuestRewardsEscrow {
             exists: true
         });
 
-        platformFeesByToken[token] += platformFeeAmount;
         emit QuestFunded(questId, token, budgetAmount, platformFeeAmount);
     }
 
@@ -296,6 +355,7 @@ contract QuestRewardsEscrow {
 
         uint256 total = budgetAmount + platformFeeAmount;
         require(IERC20(token).transferFrom(msg.sender, address(this), total), "TRANSFER_FAILED");
+        _recordIncomingFunds(token, total);
 
         campaigns[campaignId] = CampaignAccount({
             campaignId: campaignId,
@@ -317,15 +377,116 @@ contract QuestRewardsEscrow {
         emit CampaignFunded(campaignId, token, budgetAmount, platformFeeAmount);
     }
 
+    function fundQuestFromEscrowBalance(
+        bytes32 questId,
+        uint256 ownerIdentityId,
+        uint256 spaceId,
+        bytes32 campaignId,
+        ReviewMode reviewMode,
+        address token,
+        uint256 rewardPerCompletion,
+        uint256 maxParticipants,
+        uint256 budgetAmount,
+        uint256 platformFeeAmount,
+        uint64 startAt,
+        uint64 endAt
+    ) external onlyOperator nonReentrant validRegistry {
+        require(questId != bytes32(0), "INVALID_QUEST");
+        require(_isAllowedStablecoin(token), "TOKEN_NOT_ALLOWED");
+        require(!quests[questId].exists, "QUEST_EXISTS");
+        require(maxParticipants > 0, "INVALID_MAX_PARTICIPANTS");
+        require(rewardPerCompletion > 0, "INVALID_REWARD");
+
+        if (campaignId != bytes32(0)) {
+            CampaignAccount storage campaign = campaigns[campaignId];
+            require(campaign.exists, "CAMPAIGN_NOT_FOUND");
+            require(campaign.status != AccountStatus.Cancelled && campaign.status != AccountStatus.Terminated, "CAMPAIGN_CLOSED");
+            require(campaign.ownerIdentityId == ownerIdentityId, "CAMPAIGN_OWNER_MISMATCH");
+            require(campaign.spaceId == spaceId, "CAMPAIGN_SPACE_MISMATCH");
+            require(campaign.fundingToken == token, "CAMPAIGN_TOKEN_MISMATCH");
+            require(budgetAmount == 0, "CAMPAIGN_QUEST_NO_BUDGET");
+            require(platformFeeAmount == 0, "CAMPAIGN_QUEST_NO_FEE");
+        } else {
+            require(budgetAmount > 0, "INVALID_BUDGET");
+            uint256 total = budgetAmount + platformFeeAmount;
+            _allocateUnassignedBalance(token, total);
+            platformFeesByToken[token] += platformFeeAmount;
+            emit DirectBridgeFundingAllocated(questId, uint8(TargetType.Quest), token, total);
+        }
+
+        quests[questId] = QuestAccount({
+            questId: questId,
+            ownerIdentityId: ownerIdentityId,
+            spaceId: spaceId,
+            campaignId: campaignId,
+            reviewMode: reviewMode,
+            status: AccountStatus.Funded,
+            fundingToken: token,
+            rewardPerCompletion: rewardPerCompletion,
+            maxParticipants: maxParticipants,
+            totalBudget: budgetAmount,
+            reservedAmount: 0,
+            paidAmount: 0,
+            refundedAmount: 0,
+            platformFeeAccrued: platformFeeAmount,
+            startAt: startAt,
+            endAt: endAt,
+            exists: true
+        });
+
+        emit QuestFunded(questId, token, budgetAmount, platformFeeAmount);
+    }
+
+    function fundCampaignFromEscrowBalance(
+        bytes32 campaignId,
+        uint256 ownerIdentityId,
+        uint256 spaceId,
+        address token,
+        uint256 budgetAmount,
+        uint256 platformFeeAmount,
+        uint64 startAt,
+        uint64 endAt
+    ) external onlyOperator nonReentrant validRegistry {
+        require(campaignId != bytes32(0), "INVALID_CAMPAIGN");
+        require(_isAllowedStablecoin(token), "TOKEN_NOT_ALLOWED");
+        require(!campaigns[campaignId].exists, "CAMPAIGN_EXISTS");
+        require(budgetAmount > 0, "INVALID_BUDGET");
+
+        uint256 total = budgetAmount + platformFeeAmount;
+        _allocateUnassignedBalance(token, total);
+
+        campaigns[campaignId] = CampaignAccount({
+            campaignId: campaignId,
+            ownerIdentityId: ownerIdentityId,
+            spaceId: spaceId,
+            status: AccountStatus.Funded,
+            fundingToken: token,
+            totalBudget: budgetAmount,
+            reservedAmount: 0,
+            paidAmount: 0,
+            refundedAmount: 0,
+            platformFeeAccrued: platformFeeAmount,
+            startAt: startAt,
+            endAt: endAt,
+            exists: true
+        });
+
+        platformFeesByToken[token] += platformFeeAmount;
+        emit DirectBridgeFundingAllocated(campaignId, uint8(TargetType.Campaign), token, total);
+        emit CampaignFunded(campaignId, token, budgetAmount, platformFeeAmount);
+    }
+
     function increaseQuestBudget(bytes32 questId, uint256 budgetAmount, uint256 platformFeeAmount) external nonReentrant validRegistry {
         QuestAccount storage quest = quests[questId];
         require(quest.exists, "QUEST_NOT_FOUND");
         require(quest.status != AccountStatus.Cancelled && quest.status != AccountStatus.Terminated, "QUEST_CLOSED");
+        require(quest.campaignId == bytes32(0), "CAMPAIGN_QUEST_INHERITS_BUDGET");
         require(budgetAmount > 0, "INVALID_BUDGET");
         _validateFundingAuthority(quest.ownerIdentityId, quest.spaceId, msg.sender);
 
         uint256 total = budgetAmount + platformFeeAmount;
         require(IERC20(quest.fundingToken).transferFrom(msg.sender, address(this), total), "TRANSFER_FAILED");
+        _recordIncomingFunds(quest.fundingToken, total);
 
         quest.totalBudget += budgetAmount;
         quest.platformFeeAccrued += platformFeeAmount;
@@ -343,6 +504,7 @@ contract QuestRewardsEscrow {
 
         uint256 total = budgetAmount + platformFeeAmount;
         require(IERC20(campaign.fundingToken).transferFrom(msg.sender, address(this), total), "TRANSFER_FAILED");
+        _recordIncomingFunds(campaign.fundingToken, total);
 
         campaign.totalBudget += budgetAmount;
         campaign.platformFeeAccrued += platformFeeAmount;
@@ -364,7 +526,15 @@ contract QuestRewardsEscrow {
         require(recipient != address(0), "INVALID_RECIPIENT");
         require(amount > 0, "INVALID_AMOUNT");
         require(!rewardedSubmissions[submissionId], "SUBMISSION_ALREADY_REWARDED");
-        require(_availableQuestBudget(quest) >= amount, "INSUFFICIENT_AVAILABLE_BUDGET");
+
+        if (quest.campaignId != bytes32(0)) {
+            CampaignAccount storage campaign = campaigns[quest.campaignId];
+            require(campaign.exists, "CAMPAIGN_NOT_FOUND");
+            require(_availableCampaignBudget(campaign) >= amount, "INSUFFICIENT_AVAILABLE_BUDGET");
+            campaign.reservedAmount += amount;
+        } else {
+            require(_availableQuestBudget(quest) >= amount, "INSUFFICIENT_AVAILABLE_BUDGET");
+        }
 
         claimApprovals[submissionId] = ClaimApproval({
             approved: true,
@@ -395,6 +565,14 @@ contract QuestRewardsEscrow {
         quest.reservedAmount -= approval.amount;
         quest.paidAmount += approval.amount;
 
+        if (quest.campaignId != bytes32(0)) {
+            CampaignAccount storage campaign = campaigns[quest.campaignId];
+            require(campaign.exists, "CAMPAIGN_NOT_FOUND");
+            campaign.reservedAmount -= approval.amount;
+            campaign.paidAmount += approval.amount;
+        }
+
+        _recordOutgoingFunds(quest.fundingToken, approval.amount);
         require(IERC20(quest.fundingToken).transfer(msg.sender, approval.amount), "ROUTER_TRANSFER_FAILED");
         emit ClaimReleasedToRouter(questId, submissionId, msg.sender, quest.fundingToken, approval.amount);
 
@@ -464,15 +642,109 @@ contract QuestRewardsEscrow {
         emit FundingIntentFailed(intentId);
     }
 
-    function fundSubscription(uint256 spaceId, address token, uint256 amount, uint8 plan, uint64 expiresAt) external nonReentrant validRegistry {
+    function fundSpacePlanUpgrade(uint256 spaceId, address token, uint256 amount, uint8 plan) external nonReentrant validRegistry {
         require(_isAllowedStablecoin(token), "TOKEN_NOT_ALLOWED");
         require(amount > 0, "INVALID_AMOUNT");
+        require(plan == SPACE_PLAN_PRO, "INVALID_PLAN");
+
+        uint256 identityId = IQuestFireRegistry(registry).identityOfWallet(msg.sender);
+        require(identityId != 0, "IDENTITY_NOT_FOUND");
+        require(IQuestFireRegistry(registry).canManageSpace(spaceId, identityId), "CANNOT_MANAGE_SPACE");
+
+        SpacePlanPayment storage existingPayment = spacePlanPaymentsBySpace[spaceId];
+        require(!existingPayment.exists || existingPayment.refundedAt != 0, "ACTIVE_PLAN_PAYMENT_EXISTS");
+        require(activeSpacePlanRefundAppealBySpace[spaceId] == 0, "REFUND_APPEAL_PENDING");
 
         require(IERC20(token).transferFrom(msg.sender, address(this), amount), "TRANSFER_FAILED");
-        subscriptionFeesByToken[token] += amount;
-        IQuestFireRegistry(registry).activateSubscription(spaceId, plan, expiresAt);
+        _recordIncomingFunds(token, amount);
 
-        emit SubscriptionFunded(spaceId, token, amount, plan, expiresAt);
+        spacePlanFeesByToken[token] += amount;
+        spacePlanPaymentsBySpace[spaceId] = SpacePlanPayment({
+            payer: msg.sender,
+            token: token,
+            amount: amount,
+            paidAt: uint64(block.timestamp),
+            refundedAt: 0,
+            exists: true
+        });
+
+        IQuestFireRegistry(registry).activateSpacePlan(spaceId, plan);
+
+        emit SpacePlanFunded(spaceId, token, amount, plan, msg.sender);
+    }
+
+    function submitSpacePlanRefundAppeal(uint256 spaceId, string calldata reason) external validRegistry returns (uint256) {
+        require(bytes(reason).length > 0, "INVALID_REASON");
+
+        uint256 identityId = IQuestFireRegistry(registry).identityOfWallet(msg.sender);
+        require(identityId != 0, "IDENTITY_NOT_FOUND");
+        require(IQuestFireRegistry(registry).canManageSpace(spaceId, identityId), "CANNOT_MANAGE_SPACE");
+        require(activeSpacePlanRefundAppealBySpace[spaceId] == 0, "REFUND_APPEAL_PENDING");
+
+        SpacePlanPayment storage payment = spacePlanPaymentsBySpace[spaceId];
+        require(payment.exists, "PLAN_PAYMENT_NOT_FOUND");
+        require(payment.refundedAt == 0, "PLAN_PAYMENT_ALREADY_REFUNDED");
+
+        uint256 appealId = nextSpacePlanRefundAppealId++;
+        spacePlanRefundAppeals[appealId] = SpacePlanRefundAppeal({
+            appealId: appealId,
+            spaceId: spaceId,
+            requesterIdentityId: identityId,
+            requesterWallet: msg.sender,
+            refundRecipient: payment.payer,
+            reason: reason,
+            status: SpacePlanRefundAppealStatus.Pending,
+            createdAt: uint64(block.timestamp),
+            resolvedAt: 0
+        });
+        _spacePlanRefundAppealIds.push(appealId);
+        activeSpacePlanRefundAppealBySpace[spaceId] = appealId;
+
+        emit SpacePlanRefundAppealSubmitted(appealId, spaceId, msg.sender, payment.payer);
+        return appealId;
+    }
+
+    function approveSpacePlanRefundAppeal(uint256 appealId) external onlyAdmin nonReentrant validRegistry {
+        SpacePlanRefundAppeal storage appeal = spacePlanRefundAppeals[appealId];
+        require(appeal.status == SpacePlanRefundAppealStatus.Pending, "INVALID_APPEAL_STATUS");
+
+        SpacePlanPayment storage payment = spacePlanPaymentsBySpace[appeal.spaceId];
+        require(payment.exists, "PLAN_PAYMENT_NOT_FOUND");
+        require(payment.refundedAt == 0, "PLAN_PAYMENT_ALREADY_REFUNDED");
+        require(spacePlanFeesByToken[payment.token] >= payment.amount, "INSUFFICIENT_FEES");
+
+        spacePlanFeesByToken[payment.token] -= payment.amount;
+        payment.refundedAt = uint64(block.timestamp);
+
+        appeal.status = SpacePlanRefundAppealStatus.Refunded;
+        appeal.resolvedAt = uint64(block.timestamp);
+        activeSpacePlanRefundAppealBySpace[appeal.spaceId] = 0;
+
+        IQuestFireRegistry(registry).downgradeSpacePlan(appeal.spaceId, SPACE_PLAN_FREE);
+        _recordOutgoingFunds(payment.token, payment.amount);
+        require(IERC20(payment.token).transfer(appeal.refundRecipient, payment.amount), "REFUND_FAILED");
+
+        emit SpacePlanRefundAppealApproved(appealId, appeal.refundRecipient, payment.token, payment.amount);
+    }
+
+    function rejectSpacePlanRefundAppeal(uint256 appealId) external onlyAdmin {
+        SpacePlanRefundAppeal storage appeal = spacePlanRefundAppeals[appealId];
+        require(appeal.status == SpacePlanRefundAppealStatus.Pending, "INVALID_APPEAL_STATUS");
+
+        appeal.status = SpacePlanRefundAppealStatus.Rejected;
+        appeal.resolvedAt = uint64(block.timestamp);
+        activeSpacePlanRefundAppealBySpace[appeal.spaceId] = 0;
+
+        emit SpacePlanRefundAppealRejected(appealId);
+    }
+
+    function adminDowngradeSpacePlan(uint256 spaceId) external onlyAdmin validRegistry {
+        IQuestFireRegistry(registry).downgradeSpacePlan(spaceId, SPACE_PLAN_FREE);
+        emit SpacePlanDowngradedByAdmin(spaceId, SPACE_PLAN_FREE);
+    }
+
+    function getSpacePlanRefundAppealIds() external view returns (uint256[] memory) {
+        return _spacePlanRefundAppealIds;
     }
 
     function cancelQuest(bytes32 questId) external nonReentrant validRegistry {
@@ -481,10 +753,17 @@ contract QuestRewardsEscrow {
         _validateFundingAuthority(quest.ownerIdentityId, quest.spaceId, msg.sender);
         require(quest.paidAmount == 0 && quest.reservedAmount == 0, "ADMIN_CANCEL_REQUIRED");
 
+        if (quest.campaignId != bytes32(0)) {
+            quest.status = AccountStatus.Cancelled;
+            emit QuestCancelled(questId, 0, AccountStatus.Cancelled);
+            return;
+        }
+
         uint256 refundAmount = _availableQuestBudget(quest);
         quest.refundedAmount += refundAmount;
         quest.status = AccountStatus.Cancelled;
 
+        _recordOutgoingFunds(quest.fundingToken, refundAmount);
         require(IERC20(quest.fundingToken).transfer(msg.sender, refundAmount), "REFUND_FAILED");
         emit QuestCancelled(questId, refundAmount, AccountStatus.Cancelled);
     }
@@ -499,6 +778,7 @@ contract QuestRewardsEscrow {
         campaign.refundedAmount += refundAmount;
         campaign.status = AccountStatus.Cancelled;
 
+        _recordOutgoingFunds(campaign.fundingToken, refundAmount);
         require(IERC20(campaign.fundingToken).transfer(msg.sender, refundAmount), "REFUND_FAILED");
         emit CampaignCancelled(campaignId, refundAmount, AccountStatus.Cancelled);
     }
@@ -507,10 +787,17 @@ contract QuestRewardsEscrow {
         QuestAccount storage quest = quests[questId];
         require(quest.exists, "QUEST_NOT_FOUND");
 
+        if (quest.campaignId != bytes32(0)) {
+            quest.status = AccountStatus.Terminated;
+            emit QuestCancelled(questId, 0, AccountStatus.Terminated);
+            return;
+        }
+
         uint256 refundAmount = _availableQuestBudget(quest);
         quest.refundedAmount += refundAmount;
         quest.status = AccountStatus.Terminated;
 
+        _recordOutgoingFunds(quest.fundingToken, refundAmount);
         require(IERC20(quest.fundingToken).transfer(msg.sender, refundAmount), "REFUND_FAILED");
         emit QuestCancelled(questId, refundAmount, AccountStatus.Terminated);
     }
@@ -523,6 +810,7 @@ contract QuestRewardsEscrow {
         campaign.refundedAmount += refundAmount;
         campaign.status = AccountStatus.Terminated;
 
+        _recordOutgoingFunds(campaign.fundingToken, refundAmount);
         require(IERC20(campaign.fundingToken).transfer(msg.sender, refundAmount), "REFUND_FAILED");
         emit CampaignCancelled(campaignId, refundAmount, AccountStatus.Terminated);
     }
@@ -533,9 +821,11 @@ contract QuestRewardsEscrow {
         if (targetType == TargetType.Quest) {
             QuestAccount storage quest = quests[targetId];
             require(quest.exists, "QUEST_NOT_FOUND");
+            require(quest.campaignId == bytes32(0), "CAMPAIGN_QUEST_INHERITS_BUDGET");
             _validateFundingAuthority(quest.ownerIdentityId, quest.spaceId, msg.sender);
             require(_availableQuestBudget(quest) >= amount, "INSUFFICIENT_AVAILABLE_BUDGET");
             quest.refundedAmount += amount;
+            _recordOutgoingFunds(quest.fundingToken, amount);
             require(IERC20(quest.fundingToken).transfer(msg.sender, amount), "REFUND_FAILED");
             emit RefundIssued(targetId, uint8(targetType), quest.fundingToken, amount);
             return;
@@ -546,6 +836,7 @@ contract QuestRewardsEscrow {
         _validateFundingAuthority(campaign.ownerIdentityId, campaign.spaceId, msg.sender);
         require(_availableCampaignBudget(campaign) >= amount, "INSUFFICIENT_AVAILABLE_BUDGET");
         campaign.refundedAmount += amount;
+        _recordOutgoingFunds(campaign.fundingToken, amount);
         require(IERC20(campaign.fundingToken).transfer(msg.sender, amount), "REFUND_FAILED");
         emit RefundIssued(targetId, uint8(targetType), campaign.fundingToken, amount);
     }
@@ -554,16 +845,18 @@ contract QuestRewardsEscrow {
         require(to != address(0), "INVALID_RECIPIENT");
         require(platformFeesByToken[token] >= amount, "INSUFFICIENT_FEES");
         platformFeesByToken[token] -= amount;
+        _recordOutgoingFunds(token, amount);
         require(IERC20(token).transfer(to, amount), "TRANSFER_FAILED");
         emit PlatformFeeWithdrawn(token, amount, to);
     }
 
-    function withdrawSubscriptionFees(address token, uint256 amount, address to) external onlyTreasury nonReentrant {
+    function withdrawSpacePlanFees(address token, uint256 amount, address to) external onlyTreasury nonReentrant {
         require(to != address(0), "INVALID_RECIPIENT");
-        require(subscriptionFeesByToken[token] >= amount, "INSUFFICIENT_FEES");
-        subscriptionFeesByToken[token] -= amount;
+        require(spacePlanFeesByToken[token] >= amount, "INSUFFICIENT_FEES");
+        spacePlanFeesByToken[token] -= amount;
+        _recordOutgoingFunds(token, amount);
         require(IERC20(token).transfer(to, amount), "TRANSFER_FAILED");
-        emit SubscriptionFeeWithdrawn(token, amount, to);
+        emit SpacePlanFeeWithdrawn(token, amount, to);
     }
 
     function availableQuestBudget(bytes32 questId) external view returns (uint256) {
@@ -581,11 +874,52 @@ contract QuestRewardsEscrow {
     }
 
     function _availableQuestBudget(QuestAccount storage quest) internal view returns (uint256) {
+        if (quest.campaignId != bytes32(0)) {
+            CampaignAccount storage campaign = campaigns[quest.campaignId];
+            if (!campaign.exists) {
+                return 0;
+            }
+
+            return _availableCampaignBudget(campaign);
+        }
+
         return quest.totalBudget - quest.reservedAmount - quest.paidAmount - quest.refundedAmount;
     }
 
     function _availableCampaignBudget(CampaignAccount storage campaign) internal view returns (uint256) {
         return campaign.totalBudget - campaign.reservedAmount - campaign.paidAmount - campaign.refundedAmount;
+    }
+
+    function _recordIncomingFunds(address token, uint256 amount) internal {
+        if (amount == 0) {
+            return;
+        }
+
+        accountedBalancesByToken[token] += amount;
+    }
+
+    function _recordOutgoingFunds(address token, uint256 amount) internal {
+        if (amount == 0) {
+            return;
+        }
+
+        require(accountedBalancesByToken[token] >= amount, "ACCOUNTING_UNDERFLOW");
+        accountedBalancesByToken[token] -= amount;
+    }
+
+    function _unassignedTokenBalance(address token) internal view returns (uint256) {
+        uint256 actualBalance = IERC20(token).balanceOf(address(this));
+        uint256 accountedBalance = accountedBalancesByToken[token];
+        if (actualBalance <= accountedBalance) {
+            return 0;
+        }
+
+        return actualBalance - accountedBalance;
+    }
+
+    function _allocateUnassignedBalance(address token, uint256 amount) internal {
+        require(_unassignedTokenBalance(token) >= amount, "INSUFFICIENT_UNASSIGNED_BALANCE");
+        accountedBalancesByToken[token] += amount;
     }
 
     function _validateFundingAuthority(uint256 identityId, uint256 spaceId, address actor) internal view {

@@ -1,8 +1,8 @@
 {
   "chainId": 5042002,
-  "registryAddress": "0x66dfab8130f808ade6f38612ec07cdca244fa18c",
-  "escrowAddress": "0xd48bcb7ca424b687a86b5e9a417ac9d4aeccfe44",
-  "claimRouterAddress": "0xfb1936f0794eb739a47de66ce06443f0d8e39d8e",
+  "registryAddress": "0x5a517e91bc3923e30993ba3f7f03a6ec2865a305",
+  "escrowAddress": "0xf83ab21c2915aa070c6668ed2a3bf3a4ff844a1d",
+  "claimRouterAddress": "0xb4560ec5efa9287fe7e480d005e5057ee94742be",
   "usdcAddress": "0x3600000000000000000000000000000000000000",
   "eurcAddress": "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a",
   "supportedTokens": [
@@ -20,6 +20,7 @@
   "operatorAddress": "0xa64f1832D8Dd4F8c6Ad434D3942a09fEFc9ad2b3",
   "treasuryAddress": "0xa64f1832D8Dd4F8c6Ad434D3942a09fEFc9ad2b3",
   "payoutSignerAddress": "0xa64f1832D8Dd4F8c6Ad434D3942a09fEFc9ad2b3",
-  "txHash": "0x0a192d4d1af5673c4a9ac016214d31e0f3c407da823060d5d57fe3f3067e15d1",
-  "deployedAt": "2026-04-18T04:20:05.360Z"
+  "txHash": "0xeb52bf8fe2872de0ba9a64430e36d7fec4f0eeb0f04aa7b21daee018a475ca41",
+  "deployedAt": "2026-04-19T02:25:48.484Z",
+  "fundingRouterAddress": "0x73f92b133e6259f170bc42fa708f476cde15add0"
 }

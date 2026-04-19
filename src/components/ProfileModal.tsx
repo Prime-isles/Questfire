@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import ImageUploadField from '@/components/ImageUploadField';
 import {
   Dialog,
   DialogContent,
@@ -6,14 +7,14 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { User, Upload, Loader2 } from 'lucide-react';
+import { User, Loader2 } from 'lucide-react';
 import type { Identity } from '@/lib/types/platform';
 
 interface ProfileModalProps {
   open: boolean;
   onClose: () => void;
   identity: Identity | null;
-  onSave: (data: { name: string; bio: string; imageUrl: string }) => void;
+  onSave: (data: { name: string; bio: string; imageUrl: string }) => Promise<void> | void;
 }
 
 export default function ProfileModal({ open, onClose, identity, onSave }: ProfileModalProps) {
@@ -24,13 +25,22 @@ export default function ProfileModal({ open, onClose, identity, onSave }: Profil
 
   const inputClass = "w-full px-3 py-2.5 rounded-lg border-2 border-border bg-cream font-body text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-sage transition-colors text-sm";
 
+  useEffect(() => {
+    setName(identity?.name ?? '');
+    setBio(identity?.bio ?? '');
+    setImageUrl(identity?.imageUrl ?? '');
+    setIsSaving(false);
+  }, [identity, open]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
-    await new Promise((r) => setTimeout(r, 400));
-    onSave({ name, bio, imageUrl });
-    setIsSaving(false);
-    onClose();
+    try {
+      await onSave({ name, bio, imageUrl });
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -67,10 +77,14 @@ export default function ProfileModal({ open, onClose, identity, onSave }: Profil
               <textarea rows={3} maxLength={200} value={bio} onChange={(e) => setBio(e.target.value)} className={`${inputClass} resize-none`} />
             </div>
 
-            <div>
-              <label className="block text-sm font-heading font-semibold text-foreground mb-1">Profile Image URL</label>
-              <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://..." className={inputClass} />
-            </div>
+            <ImageUploadField
+              label="Profile Image"
+              value={imageUrl}
+              onChange={setImageUrl}
+              placeholder="https://..."
+              previewAlt={name || identity.name}
+              helperText="Upload a new image or paste a public image URL."
+            />
 
             <DialogFooter>
               <button type="button" onClick={onClose} className="text-sm font-body text-muted-foreground hover:text-foreground py-2 px-4">Cancel</button>

@@ -2,10 +2,12 @@ import type {
   ReviewActorType,
   Quest,
   QuestDraftInput,
+  CampaignDraftInput,
   StableTokenSymbol,
   Submission,
   SubmissionInput,
 } from '../quest-arena.js';
+import type { Campaign } from '../types/platform.js';
 import type { QuestArenaRuntimeMode } from '../env.js';
 
 export interface CampaignFundingQuote {
@@ -94,7 +96,13 @@ export interface ArcFundingReceipt {
   txHash: `0x${string}` | '';
   settlementNetwork: 'arc';
   escrowAddress: `0x${string}` | '';
+  paymentIntentId?: string;
+  sourceChainId?: number;
+  bridgeTxHashes?: `0x${string}`[];
+  swapTxHashes?: `0x${string}`[];
 }
+
+export type FundingProgressReporter = (message: string) => void;
 
 export interface VerificationRequest {
   quest: Quest;
@@ -146,7 +154,11 @@ export interface GenLayerVerificationAdapter {
 
 export interface ArcSettlementAdapter {
   quoteFunding(quest: Quest): CampaignFundingQuote;
+  quoteCampaignFunding(campaign: Campaign): CampaignFundingQuote;
   fundQuest(quest: Quest): Promise<ArcFundingReceipt>;
+  fundCampaign(campaign: Campaign): Promise<ArcFundingReceipt>;
+  bridgeFundQuest(quest: Quest, sourceChainId: number, onProgress?: FundingProgressReporter): Promise<ArcFundingReceipt>;
+  bridgeFundCampaign(campaign: Campaign, sourceChainId: number, onProgress?: FundingProgressReporter): Promise<ArcFundingReceipt>;
   cancelPendingQuest(quest: Quest): Promise<ArcFundingReceipt>;
   claimApprovedSubmission(
     quest: Quest,
@@ -160,8 +172,14 @@ export interface QuestArenaRuntimeAdapter {
   mode: QuestArenaRuntimeMode;
   createQuestDraft(input: QuestDraftInput, clientAddress: string, nowIso: string): Quest;
   updateQuestDraft(existingQuest: Quest, input: QuestDraftInput, clientAddress: string, nowIso: string): Quest;
+  createCampaignDraft(input: CampaignDraftInput, nowIso: string): Campaign;
+  updateCampaignDraft(existingCampaign: Campaign, input: CampaignDraftInput, nowIso: string): Campaign;
   quoteFunding(quest: Quest): CampaignFundingQuote;
+  quoteCampaignFunding(campaign: Campaign): CampaignFundingQuote;
   fundQuest(quest: Quest): Promise<ArcFundingReceipt>;
+  fundCampaign(campaign: Campaign): Promise<ArcFundingReceipt>;
+  bridgeFundQuest(quest: Quest, sourceChainId: number, onProgress?: FundingProgressReporter): Promise<ArcFundingReceipt>;
+  bridgeFundCampaign(campaign: Campaign, sourceChainId: number, onProgress?: FundingProgressReporter): Promise<ArcFundingReceipt>;
   cancelPendingQuest(quest: Quest): Promise<ArcFundingReceipt>;
   assessSubmission(request: VerificationRequest): Promise<Submission>;
   reviewSubmission(

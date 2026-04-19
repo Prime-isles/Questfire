@@ -109,7 +109,15 @@ Relevant GenLayer documentation:
 - cross-chain funding into Arc-backed escrow
 - claim-time payout routing instead of manual treasury handling
 - optional in-protocol conversion for supported Arc-native settlement flows
-- orchestrator services focused on verification and coordination, not custody
+- orchestrator services focused on verification, coordination, and destination execution where bridge flows still need a backend relay
+
+### V2.3 Direction
+
+- custom CCTP destination-message funding instead of backend-finalized post-bridge assignment
+- deterministic funding payloads carried inside the cross-chain message itself
+- `FundingRouter` execution as part of the destination-side bridge flow, not as a separate backend-triggered completion step
+- movement from "one user signature plus backend relay" to "one user signature plus protocol-native destination execution"
+- protocol hardening around replay protection, malformed message rejection, and destination-side auto-assignment guarantees
 
 ## Target Split
 
@@ -132,16 +140,18 @@ flowchart LR
   subgraph ARC["Settlement Layer On Arc"]
     REG["Registry"]
     ESC["Escrow"]
+    FUND["FundingRouter"]
     ROUTER["ClaimRouter"]
   end
 
   F --> REG
-  F --> ESC
+  F --> FUND
   F --> ORCH
   IQ --> VER
   OQ --> VER
   ORCH --> VER
   ORCH --> ESC
+  FUND --> ESC
   ORCH --> ROUTER
   ESC --> ROUTER
   ROUTER --> U
@@ -163,6 +173,10 @@ flowchart LR
 - `Escrow`
   Owns budget custody, accounting, reward reservation, fees, cancellation, and refunds.
 
+- `FundingRouter`
+  Owns cross-chain funding allocation on Arc.
+  It should receive bridged stablecoins, push them into escrow, and assign them to the intended quest or campaign in the same destination-side funding flow.
+
 - `ClaimRouter`
   Owns claim-time settlement routing.
   This is where direct payout, conversion-aware payout, and bridge-aware payout should be coordinated on the Arc side.
@@ -180,13 +194,14 @@ That distinction is central to the product.
 The implementation plan for funding, verification, onchain quest support, and claim routing lives in:
 
 - [docs/integration-plan.md](/C:/Users/LDC/Documents/Questfire-quests/docs/integration-plan.md)
+- [docs/funding-router-architecture.md](/C:/Users/LDC/Documents/Questfire-quests/docs/funding-router-architecture.md)
 
 That document is the repo-level execution plan for:
 
 - direct funding into Arc-side escrow
 - GenLayer-based evaluation for internet-native and onchain quests
 - claim-time routing through a dedicated `ClaimRouter`
-- keeping the orchestrator focused on verification and coordination rather than custody
+- keeping the orchestrator focused on verification and coordination rather than custody, while documenting the path from the current relayed bridge model to the future custom-CCTP destination-message model
 
 ## End-To-End Flow
 
@@ -219,6 +234,9 @@ The important point is not where the quest starts. The important point is that f
 
 - `contracts/arc/QuestRewardsEscrow.sol`
   Reward custody, campaign funding, fees, refunds, and claim approvals.
+
+- `contracts/arc/QuestFundingRouter.sol`
+  Destination-side cross-chain funding router for assigning bridged funds to quests and campaigns.
 
 - `contracts/genlayer/QuestArenaVerifier.py`
   GenLayer Intelligent Contract for evaluating submission evidence.

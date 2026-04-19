@@ -23,10 +23,18 @@ you are to follow according to my plan, don't ever try to minimize instead tell 
 - **Intelligent Contract**: AI-powered evaluator for automated review, handles image/URL/text evidence types
 
 ### Planned (V2.2)
-- Cross-chain escrow via Arc App Kit (fund from any chain, auto-bridge to Arc)
+- Cross-chain escrow via Arc App Kit and forwarded minting (fund from any chain, bridge directly into QuestFire protocol contracts on Arc)
 - Multi-reward selection: participants choose their preferred stablecoin at claim time
 - Cross-chain reward claiming: claim rewards on any chain, auto-bridge from Arc
-- Orchestrator backend services for bridging and conversion
+- Orchestrator backend services for bridging, conversion, and destination execution where the bridge itself does not yet carry task-specific settlement instructions
+
+### Planned (V2.3)
+- Custom CCTP destination-message funding flow instead of backend-led post-bridge assignment
+- Bridge payloads carry deterministic quest/campaign funding instructions, not only token delivery
+- Destination-side funding auto-executes through `QuestFundingRouter` without a backend executor in the normal path
+- Full protocol upgrade from "bridge then backend finalizes funding" to "bridge and funding assignment are one destination-side CCTP flow"
+- Replay-safe, message-safe contract handling for custom funding payloads
+- Foundation for deeper cross-chain payout automation beyond the current relayed model
 
 ### UI Notes
 - Video task type removed (focus on image, URL, text)

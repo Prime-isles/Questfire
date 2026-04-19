@@ -74,6 +74,20 @@ export default function QuestCard({
       <p className="text-sm text-muted-foreground font-body line-clamp-2 mb-3 sm:mb-4">
         {quest.description}
       </p>
+      {(quest.track || quest.campaignId) && (
+        <div className="flex items-center gap-2 flex-wrap mb-3">
+          {quest.track && (
+            <span className="px-2 py-0.5 rounded bg-sage-light text-sage text-xs font-body">
+              {quest.track}
+            </span>
+          )}
+          {quest.campaignId && (
+            <span className="px-2 py-0.5 rounded bg-terracotta-light text-terracotta text-xs font-body">
+              Campaign Quest
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex items-center gap-3 sm:gap-4 text-xs text-muted-foreground font-body flex-wrap">
         <span className="flex items-center gap-1">
           <Coins className="w-3.5 h-3.5 text-terracotta" />

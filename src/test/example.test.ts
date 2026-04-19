@@ -15,9 +15,12 @@ import { createQuestArenaRuntime } from '@/lib/protocol/runtime';
 
 function createBaseQuestDraft(overrides: Partial<Parameters<typeof createQuestFromDraft>[0]> = {}) {
   return {
+    ownerIdentityId: '1',
     title: 'Quest',
     description: 'Quest description',
     taskType: 'text' as const,
+    reviewMethod: 'manual' as const,
+    subTasks: [],
     rewardTokenSymbol: 'USDC' as const,
     rewardTokenAddress: '0x3600000000000000000000000000000000000000' as `0x${string}`,
     rewardTokenDecimals: 6,
@@ -188,6 +191,20 @@ describe('quest arena engine', () => {
     expect(quest.platformFeeAmountUnits).toBe('40000');
   });
 
+  it('rejects draft quests whose end date is not after the start date', () => {
+    expect(() => createQuestFromDraft(createBaseQuestDraft({
+      startDate: '2026-04-01T09:00:00.000Z',
+      endDate: '2026-04-01T09:00:00.000Z',
+    }), '0xclient', '2026-04-01T08:00:00.000Z')).toThrow('Quest end date must be after the start date.');
+  });
+
+  it('rejects draft quests whose end date is already in the past before funding', () => {
+    expect(() => createQuestFromDraft(createBaseQuestDraft({
+      startDate: '2026-04-01T09:00:00.000Z',
+      endDate: '2026-04-02T09:00:00.000Z',
+    }), '0xclient', '2026-04-03T08:00:00.000Z')).toThrow('Quest end date must be in the future before funding.');
+  });
+
   it('lets draft quests be edited without changing identity', () => {
     const original = createQuestFromDraft(createBaseQuestDraft({
       title: 'Old Quest',
@@ -229,9 +246,12 @@ describe('quest arena engine', () => {
       quests: [
         {
           id: 'q1',
+          ownerIdentityId: '1',
           title: 'Legacy Demo Quest',
           description: 'Should be removed',
           taskType: 'photo',
+          reviewMethod: 'manual',
+          subTasks: [],
           rewardTokenSymbol: 'USDC',
           rewardTokenAddress: '0x3600000000000000000000000000000000000000',
           rewardTokenDecimals: 6,
@@ -262,6 +282,7 @@ describe('quest arena engine', () => {
           title: 'Real Quest',
         }), '0xclient', '2026-04-01T00:00:00.000Z'),
       ],
+      campaigns: [],
       submissions: [
         {
           id: 's1',
@@ -283,6 +304,7 @@ describe('quest arena engine', () => {
         } as never,
       ],
       pendingFundingQuestId: 'q1',
+      pendingFundingCampaignId: null,
       fallbackModeEnabled: true,
     });
 

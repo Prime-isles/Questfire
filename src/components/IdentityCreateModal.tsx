@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import ImageUploadField from '@/components/ImageUploadField';
 import {
   Dialog,
   DialogContent,
@@ -7,12 +8,12 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { User, Upload, Loader2 } from 'lucide-react';
+import { User, Loader2 } from 'lucide-react';
 
 interface IdentityCreateModalProps {
   open: boolean;
   onClose: () => void;
-  onSubmit: (data: { name: string; bio: string; imageUrl: string }) => void;
+  onSubmit: (data: { name: string; bio: string; imageUrl: string }) => Promise<void> | void;
   onSkip?: () => void;
   requireIdentity?: boolean;
 }
@@ -25,12 +26,23 @@ export default function IdentityCreateModal({ open, onClose, onSubmit, onSkip, r
 
   const inputClass = "w-full px-3 py-2.5 rounded-lg border-2 border-border bg-cream font-body text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-sage transition-colors text-sm";
 
+  useEffect(() => {
+    if (!open) {
+      setName('');
+      setBio('');
+      setImageUrl('');
+      setIsSubmitting(false);
+    }
+  }, [open]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-    await new Promise((r) => setTimeout(r, 600));
-    onSubmit({ name, bio, imageUrl: imageUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${name}` });
-    setIsSubmitting(false);
+    try {
+      await onSubmit({ name, bio, imageUrl: imageUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${name}` });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -75,25 +87,14 @@ export default function IdentityCreateModal({ open, onClose, onSubmit, onSkip, r
             <p className="text-xs text-muted-foreground font-body mt-1">{bio.length}/200</p>
           </div>
 
-          <div>
-            <label className="block text-sm font-heading font-semibold text-foreground mb-1">Profile Image URL</label>
-            <div className="flex gap-2">
-              <input
-                type="url"
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://... (optional)"
-                className={inputClass}
-              />
-              <div className="w-10 h-10 rounded-lg bg-sage-light flex items-center justify-center flex-shrink-0">
-                {imageUrl ? (
-                  <img src={imageUrl} alt="" className="w-10 h-10 rounded-lg object-cover" />
-                ) : (
-                  <Upload className="w-4 h-4 text-sage" />
-                )}
-              </div>
-            </div>
-          </div>
+          <ImageUploadField
+            label="Profile Image"
+            value={imageUrl}
+            onChange={setImageUrl}
+            placeholder="https://... (optional)"
+            previewAlt={name}
+            helperText="PNG or JPG recommended. Max 5MB."
+          />
 
           <DialogFooter className="gap-2 sm:gap-0">
             {!requireIdentity && onSkip && (

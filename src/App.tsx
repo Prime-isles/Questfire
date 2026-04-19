@@ -19,6 +19,7 @@ import PastQuests from "./pages/client/PastQuests";
 import SpaceCreate from "./pages/client/SpaceCreate";
 import SpaceDashboard from "./pages/client/SpaceDashboard";
 import CampaignCreate from "./pages/client/CampaignCreate";
+import CampaignDetail from "./pages/client/CampaignDetail";
 import ClientQuestDetail from "./pages/client/ClientQuestDetail";
 import ClientQuestPreview from "./pages/client/ClientQuestPreview";
 import QuestFeed from "./pages/participant/QuestFeed";
@@ -59,6 +60,7 @@ const App = () => (
                     <Route path="/client/space/create" element={<SpaceCreate />} />
                     <Route path="/client/space/:id" element={<SpaceDashboard />} />
                     <Route path="/client/campaign/create" element={<CampaignCreate />} />
+                    <Route path="/client/campaign/:id" element={<CampaignDetail />} />
                     <Route path="/client/quest/:id" element={<ClientQuestDetail />} />
                     <Route path="/client/quest-preview/:id" element={<ClientQuestPreview />} />
 

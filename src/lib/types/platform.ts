@@ -38,12 +38,36 @@ export interface Space {
   logoUrl: string;
   xAccountUrl: string;
   categories: QuestTrack[];
+  categoryMask?: string;
   tokenInfo?: string;
   plan: SpacePlan;
   creatorIdentityId: string;
   members: SpaceMember[];
   pinned?: boolean;
   createdAt: string;
+}
+
+export interface SpacePlanPayment {
+  payer: string;
+  token: string;
+  amount: string;
+  paidAt: string;
+  refundedAt?: string | null;
+  exists: boolean;
+}
+
+export type SpacePlanRefundAppealStatus = 'pending' | 'rejected' | 'refunded';
+
+export interface SpacePlanRefundAppeal {
+  appealId: string;
+  spaceId: string;
+  requesterIdentityId: string;
+  requesterWallet: string;
+  refundRecipient: string;
+  reason: string;
+  status: SpacePlanRefundAppealStatus;
+  createdAt: string;
+  resolvedAt?: string | null;
 }
 
 export interface SubQuest {
@@ -72,6 +96,7 @@ export interface Campaign {
   startDate: string;
   endDate: string;
   spaceId: string;
+  ownerIdentityId: string;
   createdAt: string;
   fundedAt?: string;
   status: 'draft' | 'active' | 'completed' | 'terminated';

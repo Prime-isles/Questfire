@@ -1,5 +1,10 @@
-import { AppKit, Blockchain } from '@circle-fin/app-kit';
+import { AppKit, Blockchain, BridgeChain } from '@circle-fin/app-kit';
 import { createViemAdapterFromProvider } from '@circle-fin/adapter-viem-v2';
+import {
+  ArbitrumSepolia as AppKitArbitrumSepolia,
+  BaseSepolia as AppKitBaseSepolia,
+  EthereumSepolia as AppKitEthereumSepolia,
+} from '@circle-fin/app-kit/chains';
 import { appEnv } from '../env.js';
 import {
   calculateFundingTotal,
@@ -7,6 +12,7 @@ import {
   type Quest,
   type Submission,
 } from '../quest-arena.js';
+import type { Campaign, ReviewMethod } from '../types/platform.js';
 import type {
   ArcBridgeExecutionRequest,
   ArcFundingReceipt,
@@ -16,6 +22,7 @@ import type {
   CampaignFundingQuote,
   ClaimRouteKind,
   ClaimSubmissionOptions,
+  FundingProgressReporter,
 } from './types.js';
 import {
   createPublicClient,
@@ -27,7 +34,9 @@ import {
   type Address,
   type EIP1193Provider,
   type Hex,
+  type Chain,
 } from 'viem';
+import { arbitrumSepolia, baseSepolia, sepolia } from 'viem/chains';
 import { arcTestnet, resolveArcFeeParams } from './arc-network.js';
 import { questRewardsEscrowAbi, toCampaignId, toQuestId, toSubmissionId } from './arc-escrow.js';
 import { questClaimRouterAbi } from './arc-claim-router.js';
@@ -39,7 +48,9 @@ import {
   fetchPublishedQuests,
   mergePublishedQuests,
   publishQuestToOrchestrator,
+  requestFundingIntent,
   requestPayoutIntent,
+  settleFundingIntent,
 } from './orchestrator.js';
 import {
   ARC_TESTNET_CHAIN_ID,
@@ -66,6 +77,73 @@ const ARC_STABLECOIN_SERVICE_URL = 'https://api.circle.com/v1/stablecoinKits/swa
 const DEFAULT_SWAP_SLIPPAGE_BPS = 300;
 const DEFAULT_BRIDGE_FINALITY_THRESHOLD = 65;
 const MIN_BRIDGE_FEE_BUFFER = 1_000n;
+
+interface FundingSourceChainConfig {
+  chainId: number;
+  label: string;
+  appKitChain: BridgeChain;
+  walletChain: Chain;
+  usdcAddress: Address;
+}
+
+interface FundingStepResult {
+  txHashes: `0x${string}`[];
+}
+
+interface FundingBridgePlan {
+  sourceAmountUnits: bigint;
+  sourceAmountDecimal: string;
+  expectedMintUnits: bigint;
+  forwarderFeeUnits: bigint;
+  providerFeeUnits: bigint;
+}
+
+const FUNDING_SOURCE_CHAIN_CONFIGS: Record<number, FundingSourceChainConfig> = {
+  [BASE_SEPOLIA_CHAIN_ID]: {
+    chainId: BASE_SEPOLIA_CHAIN_ID,
+    label: 'Base Sepolia',
+    appKitChain: BridgeChain.Base_Sepolia,
+    walletChain: baseSepolia,
+    usdcAddress: AppKitBaseSepolia.usdcAddress as Address,
+  },
+  [ETHEREUM_SEPOLIA_CHAIN_ID]: {
+    chainId: ETHEREUM_SEPOLIA_CHAIN_ID,
+    label: 'Ethereum Sepolia',
+    appKitChain: BridgeChain.Ethereum_Sepolia,
+    walletChain: sepolia,
+    usdcAddress: AppKitEthereumSepolia.usdcAddress as Address,
+  },
+  [421_614]: {
+    chainId: 421_614,
+    label: 'Arbitrum Sepolia',
+    appKitChain: BridgeChain.Arbitrum_Sepolia,
+    walletChain: arbitrumSepolia,
+    usdcAddress: AppKitArbitrumSepolia.usdcAddress as Address,
+  },
+};
+
+function reportFundingProgress(onProgress: FundingProgressReporter | undefined, message: string) {
+  onProgress?.(message);
+}
+
+function parseBridgeFeeUnits(amount: string | null | undefined) {
+  if (!amount) {
+    return 0n;
+  }
+
+  return parseUnits(amount, appEnv.arc.usdcDecimals);
+}
+
+function encodeReviewMethod(reviewMethod: ReviewMethod) {
+  switch (reviewMethod) {
+    case 'automated':
+      return 1;
+    case 'both':
+      return 2;
+    default:
+      return 0;
+  }
+}
 
 type BrowserEthereumProvider = EIP1193Provider;
 
@@ -117,9 +195,9 @@ function getEthereumProvider() {
   return provider;
 }
 
-async function ensureArcWallet() {
+async function ensureWalletOnChain(chain: Chain) {
   const provider = getEthereumProvider();
-  const chainId = `0x${appEnv.arc.chainId.toString(16)}`;
+  const chainId = `0x${chain.id.toString(16)}`;
 
   try {
     await provider.request({
@@ -137,21 +215,17 @@ async function ensureArcWallet() {
       params: [
         {
           chainId,
-          chainName: 'Arc Testnet',
-          rpcUrls: [appEnv.arc.rpcUrl],
-          nativeCurrency: {
-            name: 'USDC',
-            symbol: 'USDC',
-            decimals: 18,
-          },
-          blockExplorerUrls: ['https://testnet.arcscan.app'],
+          chainName: chain.name,
+          rpcUrls: chain.rpcUrls.default.http,
+          nativeCurrency: chain.nativeCurrency,
+          blockExplorerUrls: chain.blockExplorers?.default?.url ? [chain.blockExplorers.default.url] : undefined,
         },
       ],
     });
   }
 
   const walletClient = createWalletClient({
-    chain: arcTestnet,
+    chain,
     transport: custom(provider),
   });
 
@@ -165,9 +239,49 @@ async function ensureArcWallet() {
     account,
     walletClient,
     publicClient: createPublicClient({
-      chain: arcTestnet,
-      transport: http(appEnv.arc.rpcUrl),
+      chain,
+      transport: http(chain.rpcUrls.default.http[0]),
     }),
+  };
+}
+
+async function ensureArcWallet() {
+  return ensureWalletOnChain(arcTestnet);
+}
+
+function resolveFundingSourceChain(chainId: number) {
+  const chain = FUNDING_SOURCE_CHAIN_CONFIGS[chainId];
+  if (!chain) {
+    throw new Error(`Unsupported funding source chain ${chainId}. Choose Base Sepolia, Ethereum Sepolia, or Arbitrum Sepolia.`);
+  }
+
+  return chain;
+}
+
+function getFundingTargetUnits(target: Quest | Campaign) {
+  const rewardDecimals = target.rewardTokenDecimals;
+  if ('platformFeeAmountUnits' in target) {
+    const totalUnits = BigInt(target.totalBudgetUnits) + BigInt(target.platformFeeAmountUnits);
+    return {
+      rewardTokenSymbol: target.rewardTokenSymbol,
+      rewardTokenAddress: target.rewardTokenAddress as Address,
+      rewardTokenDecimals: rewardDecimals,
+      totalUnits,
+      totalAmountDecimal: formatUnits(totalUnits, rewardDecimals),
+    };
+  }
+
+  const platformFeeUnits = parseUnits(
+    Number((target.totalBudget * 0.02).toFixed(rewardDecimals)).toString(),
+    rewardDecimals,
+  );
+  const totalUnits = BigInt(target.totalBudgetUnits) + platformFeeUnits;
+  return {
+    rewardTokenSymbol: target.rewardTokenSymbol as Quest['rewardTokenSymbol'],
+    rewardTokenAddress: target.rewardTokenAddress as Address,
+    rewardTokenDecimals: rewardDecimals,
+    totalUnits,
+    totalAmountDecimal: formatUnits(totalUnits, rewardDecimals),
   };
 }
 
@@ -270,6 +384,161 @@ async function estimateBridgeMaxFee(params: {
   }, 0n);
 
   return totalFee + (totalFee / 10n) + MIN_BRIDGE_FEE_BUFFER;
+}
+
+function extractSuccessfulStepTxHashes(result: { steps?: Array<{ state?: string; txHash?: string }> }): `0x${string}`[] {
+  const txHashes = (result.steps ?? [])
+    .filter((step): step is { state: string; txHash: `0x${string}` } => step.state === 'success' && Boolean(step.txHash))
+    .map((step) => step.txHash);
+
+  const forwardTxHashes = (result.steps ?? [])
+    .flatMap((step) => {
+      if (step.state !== 'success') {
+        return [];
+      }
+
+      const data = (step as { data?: { forwardTxHash?: string | null } }).data;
+      if (!data?.forwardTxHash) {
+        return [];
+      }
+
+      return [data.forwardTxHash as `0x${string}`];
+    });
+
+  return Array.from(new Set([...txHashes, ...forwardTxHashes]));
+}
+
+function buildBridgeFailureMessage(result: { state?: string; steps?: Array<{ name?: string; state?: string; errorMessage?: string }> }) {
+  const failedStep = result.steps?.find((step) => step.state === 'error');
+  if (!failedStep) {
+    return `Bridge transfer ended in state ${result.state ?? 'unknown'}.`;
+  }
+
+  return failedStep.errorMessage
+    ? `${failedStep.name ?? 'Bridge step'} failed: ${failedStep.errorMessage}`
+    : `${failedStep.name ?? 'Bridge step'} failed during the App Kit transfer.`;
+}
+
+async function executeFundingBridge(params: {
+  sourceChainId: number;
+  amount: string;
+  recipient: Address;
+  onProgress?: FundingProgressReporter;
+}) {
+  const provider = getEthereumProvider();
+  const sourceChain = resolveFundingSourceChain(params.sourceChainId);
+  const adapter = await createViemAdapterFromProvider({ provider });
+  const kit = new AppKit();
+
+  kit.on('*', (payload) => {
+    if (typeof payload?.method !== 'string') {
+      return;
+    }
+
+    const step = String(payload.method).replace(/^bridge\./, '');
+    const prettyStep = step.charAt(0).toUpperCase() + step.slice(1);
+    reportFundingProgress(params.onProgress, `Bridge step: ${prettyStep}`);
+  });
+
+  reportFundingProgress(params.onProgress, `Bridging ${params.amount} USDC from ${sourceChain.label} to Arc...`);
+  const result = await kit.bridge({
+    from: { adapter, chain: sourceChain.appKitChain },
+    to: {
+      chain: BridgeChain.Arc_Testnet,
+      recipientAddress: params.recipient,
+      useForwarder: true,
+    },
+    amount: params.amount,
+    token: 'USDC',
+    config: {
+      transferSpeed: 'FAST',
+    },
+  });
+
+  if (result.state !== 'success') {
+    throw new Error(buildBridgeFailureMessage(result));
+  }
+
+  reportFundingProgress(params.onProgress, 'Bridge completed on Arc.');
+
+  return {
+    txHashes: extractSuccessfulStepTxHashes(result),
+  } satisfies FundingStepResult;
+}
+
+async function createFundingBridgePlan(params: {
+  sourceChainId: number;
+  targetAmountUnits: bigint;
+  recipient: Address;
+  onProgress?: FundingProgressReporter;
+}) {
+  const provider = getEthereumProvider();
+  const sourceChain = resolveFundingSourceChain(params.sourceChainId);
+  const adapter = await createViemAdapterFromProvider({ provider });
+  const kit = new AppKit();
+
+  let sourceAmountUnits = params.targetAmountUnits;
+  let bestPlan: FundingBridgePlan | null = null;
+
+  reportFundingProgress(params.onProgress, `Estimating forwarded bridge from ${sourceChain.label} to Arc...`);
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const sourceAmountDecimal = formatUnits(sourceAmountUnits, appEnv.arc.usdcDecimals);
+    const estimate = await kit.estimateBridge({
+      from: { adapter, chain: sourceChain.appKitChain },
+      to: {
+        chain: BridgeChain.Arc_Testnet,
+        recipientAddress: params.recipient,
+        useForwarder: true,
+      },
+      amount: sourceAmountDecimal,
+      token: 'USDC',
+      config: {
+        transferSpeed: 'FAST',
+      },
+    });
+
+    const providerFeeUnits = parseBridgeFeeUnits(estimate.fees.find((fee) => fee.type === 'provider')?.amount);
+    const forwarderFeeUnits = parseBridgeFeeUnits(estimate.fees.find((fee) => fee.type === 'forwarder')?.amount);
+    const totalFeeUnits = providerFeeUnits + forwarderFeeUnits;
+    const expectedMintUnits = sourceAmountUnits > totalFeeUnits ? sourceAmountUnits - totalFeeUnits : 0n;
+
+    bestPlan = {
+      sourceAmountUnits,
+      sourceAmountDecimal,
+      expectedMintUnits,
+      forwarderFeeUnits,
+      providerFeeUnits,
+    };
+
+    if (expectedMintUnits >= params.targetAmountUnits) {
+      if (providerFeeUnits > 0n) {
+        reportFundingProgress(
+          params.onProgress,
+          `Estimated bridge provider fee: ${formatUnits(providerFeeUnits, appEnv.arc.usdcDecimals)} USDC`,
+        );
+      }
+      if (forwarderFeeUnits > 0n) {
+        reportFundingProgress(
+          params.onProgress,
+          `Estimated forwarder fee: ${formatUnits(forwarderFeeUnits, appEnv.arc.usdcDecimals)} USDC`,
+        );
+      }
+      return bestPlan;
+    }
+
+    sourceAmountUnits += params.targetAmountUnits - expectedMintUnits;
+  }
+
+  if (!bestPlan) {
+    throw new Error('Unable to estimate a forwarded Arc funding bridge.');
+  }
+
+  if (bestPlan.expectedMintUnits < params.targetAmountUnits) {
+    throw new Error('Forwarded bridge estimate could not cover the required Arc funding amount.');
+  }
+
+  return bestPlan;
 }
 
 async function buildSwapExecutionRequest(params: {
@@ -432,11 +701,32 @@ async function buildRouteExecutionRequests(params: {
 export function createLocalArcSettlementAdapter(): ArcSettlementAdapter {
   return {
     quoteFunding(quest): CampaignFundingQuote {
+      if (quest.campaignId) {
+        return {
+          budgetAmount: 0,
+          platformFeeAmount: 0,
+          totalAmount: 0,
+          rewardTokenSymbol: quest.rewardTokenSymbol,
+          gasTokenSymbol: 'USDC',
+          settlementNetwork: 'arc',
+        };
+      }
+
       return {
         budgetAmount: quest.totalBudget,
         platformFeeAmount: quest.platformFeeAmount,
         totalAmount: calculateFundingTotal(quest.totalBudget, quest.rewardTokenDecimals),
         rewardTokenSymbol: quest.rewardTokenSymbol,
+        gasTokenSymbol: 'USDC',
+        settlementNetwork: 'arc',
+      };
+    },
+    quoteCampaignFunding(campaign): CampaignFundingQuote {
+      return {
+        budgetAmount: campaign.totalBudget,
+        platformFeeAmount: Number((campaign.totalBudget * 0.02).toFixed(campaign.rewardTokenDecimals)),
+        totalAmount: calculateFundingTotal(campaign.totalBudget, campaign.rewardTokenDecimals),
+        rewardTokenSymbol: campaign.rewardTokenSymbol as CampaignFundingQuote['rewardTokenSymbol'],
         gasTokenSymbol: 'USDC',
         settlementNetwork: 'arc',
       };
@@ -448,6 +738,20 @@ export function createLocalArcSettlementAdapter(): ArcSettlementAdapter {
         settlementNetwork: 'arc',
         escrowAddress: appEnv.arc.escrowAddress,
       };
+    },
+    async fundCampaign() {
+      return {
+        chainId: appEnv.arc.chainId,
+        txHash: '',
+        settlementNetwork: 'arc',
+        escrowAddress: appEnv.arc.escrowAddress,
+      };
+    },
+    async bridgeFundQuest() {
+      throw new Error('Cross-chain funding is only available in hybrid runtime.');
+    },
+    async bridgeFundCampaign() {
+      throw new Error('Cross-chain funding is only available in hybrid runtime.');
     },
     async cancelPendingQuest() {
       return {
@@ -477,29 +781,20 @@ export function createLocalArcSettlementAdapter(): ArcSettlementAdapter {
 }
 
 export function createHybridArcSettlementAdapter(): ArcSettlementAdapter {
-  return {
-    quoteFunding(quest) {
-      return {
-        budgetAmount: quest.totalBudget,
-        platformFeeAmount: quest.platformFeeAmount,
-        totalAmount: calculateFundingTotal(quest.totalBudget, quest.rewardTokenDecimals),
-        rewardTokenSymbol: quest.rewardTokenSymbol,
-        gasTokenSymbol: 'USDC',
-        settlementNetwork: 'arc',
-      };
-    },
-    async fundQuest(quest: Quest): Promise<ArcFundingReceipt> {
-      if (!appEnv.arc.escrowAddress) {
-        throw new Error('VITE_ARC_ESCROW_ADDRESS is required for hybrid Arc funding.');
-      }
+  const fundQuestOnArc = async (quest: Quest): Promise<ArcFundingReceipt> => {
+    if (!appEnv.arc.escrowAddress) {
+      throw new Error('VITE_ARC_ESCROW_ADDRESS is required for hybrid Arc funding.');
+    }
 
-      const { account, walletClient, publicClient } = await ensureArcWallet();
-      const budgetAmount = BigInt(quest.totalBudgetUnits);
-      const platformFeeAmount = BigInt(quest.platformFeeAmountUnits);
-      const totalAmount = budgetAmount + platformFeeAmount;
-      const latestBlock = await publicClient.getBlock();
-      const feeConfig = resolveArcFeeParams(latestBlock.baseFeePerGas ?? undefined);
+    const { account, walletClient, publicClient } = await ensureArcWallet();
+    const budgetAmount = BigInt(quest.totalBudgetUnits);
+    const platformFeeAmount = BigInt(quest.platformFeeAmountUnits);
+    const totalAmount = budgetAmount + platformFeeAmount;
+    const latestBlock = await publicClient.getBlock();
+    const feeConfig = resolveArcFeeParams(latestBlock.baseFeePerGas ?? undefined);
+    const usesCampaignBudget = Boolean(quest.campaignId);
 
+    if (!usesCampaignBudget) {
       const approvalHash = await walletClient.writeContract({
         address: quest.rewardTokenAddress,
         abi: erc20Abi,
@@ -511,45 +806,246 @@ export function createHybridArcSettlementAdapter(): ArcSettlementAdapter {
       });
 
       await publicClient.waitForTransactionReceipt({ hash: approvalHash });
+    }
 
-      const txHash = await walletClient.writeContract({
-        address: appEnv.arc.escrowAddress,
-        abi: questRewardsEscrowAbi,
-        functionName: 'fundQuest',
-        args: [
-          toQuestId(quest.id),
-          0n,
-          0n,
-          toCampaignId(''),
-          0,
-          quest.rewardTokenAddress,
-          BigInt(quest.rewardPerSubmissionUnits),
-          BigInt(quest.maxParticipants),
-          budgetAmount,
-          platformFeeAmount,
-          BigInt(Math.floor(new Date(quest.startDate).getTime() / 1000)),
-          BigInt(Math.floor(new Date(quest.endDate).getTime() / 1000)),
-        ],
-        account,
-        chain: arcTestnet,
-        ...feeConfig,
+    const txHash = await walletClient.writeContract({
+      address: appEnv.arc.escrowAddress,
+      abi: questRewardsEscrowAbi,
+      functionName: 'fundQuest',
+      args: [
+        toQuestId(quest.id),
+        BigInt(quest.ownerIdentityId),
+        quest.spaceId ? BigInt(quest.spaceId) : 0n,
+        toCampaignId(quest.campaignId ?? ''),
+        encodeReviewMethod(quest.reviewMethod),
+        quest.rewardTokenAddress,
+        BigInt(quest.rewardPerSubmissionUnits),
+        BigInt(quest.maxParticipants),
+        usesCampaignBudget ? 0n : budgetAmount,
+        usesCampaignBudget ? 0n : platformFeeAmount,
+        BigInt(Math.floor(new Date(quest.startDate).getTime() / 1000)),
+        BigInt(Math.floor(new Date(quest.endDate).getTime() / 1000)),
+      ],
+      account,
+      chain: arcTestnet,
+      ...feeConfig,
+    });
+
+    await publicClient.waitForTransactionReceipt({ hash: txHash });
+
+    const fundedQuest = {
+      ...quest,
+      arcFundingTxHash: txHash,
+      status: 'pending_approval' as const,
+    };
+    await publishQuestToOrchestrator(fundedQuest);
+
+    return {
+      chainId: appEnv.arc.chainId,
+      txHash,
+      settlementNetwork: 'arc',
+      escrowAddress: appEnv.arc.escrowAddress,
+    };
+  };
+
+  const fundCampaignOnArc = async (campaign: Campaign): Promise<ArcFundingReceipt> => {
+    if (!appEnv.arc.escrowAddress) {
+      throw new Error('VITE_ARC_ESCROW_ADDRESS is required for hybrid Arc funding.');
+    }
+
+    const { account, walletClient, publicClient } = await ensureArcWallet();
+    const budgetAmount = BigInt(campaign.totalBudgetUnits);
+    const platformFeeAmount = BigInt(parseUnits(
+      Number((campaign.totalBudget * 0.02).toFixed(campaign.rewardTokenDecimals)).toString(),
+      campaign.rewardTokenDecimals,
+    ));
+    const totalAmount = budgetAmount + platformFeeAmount;
+    const latestBlock = await publicClient.getBlock();
+    const feeConfig = resolveArcFeeParams(latestBlock.baseFeePerGas ?? undefined);
+
+    const approvalHash = await walletClient.writeContract({
+      address: campaign.rewardTokenAddress as Address,
+      abi: erc20Abi,
+      functionName: 'approve',
+      args: [appEnv.arc.escrowAddress as Address, totalAmount],
+      account,
+      chain: arcTestnet,
+      ...feeConfig,
+    });
+
+    await publicClient.waitForTransactionReceipt({ hash: approvalHash });
+
+    const txHash = await walletClient.writeContract({
+      address: appEnv.arc.escrowAddress,
+      abi: questRewardsEscrowAbi,
+      functionName: 'fundCampaign',
+      args: [
+        toCampaignId(campaign.id),
+        BigInt(campaign.ownerIdentityId),
+        BigInt(campaign.spaceId),
+        campaign.rewardTokenAddress as Address,
+        budgetAmount,
+        platformFeeAmount,
+        BigInt(Math.floor(new Date(campaign.startDate).getTime() / 1000)),
+        BigInt(Math.floor(new Date(campaign.endDate).getTime() / 1000)),
+      ],
+      account,
+      chain: arcTestnet,
+      ...feeConfig,
+    });
+
+    await publicClient.waitForTransactionReceipt({ hash: txHash });
+
+    return {
+      chainId: appEnv.arc.chainId,
+      txHash,
+      settlementNetwork: 'arc',
+      escrowAddress: appEnv.arc.escrowAddress,
+    };
+  };
+
+  const bridgeFundTarget = async (
+    target: Quest | Campaign,
+    targetType: 'quest' | 'campaign',
+    sourceChainId: number,
+    onProgress?: FundingProgressReporter,
+  ): Promise<ArcFundingReceipt> => {
+    if ('campaignId' in target && target.campaignId) {
+      throw new Error('Campaign-linked quests inherit budget from their campaign pool and cannot run a separate cross-chain funding route.');
+    }
+
+    const sourceChain = resolveFundingSourceChain(sourceChainId);
+    const { account } = await ensureWalletOnChain(sourceChain.walletChain);
+    const paymentIntentId = `fund_${crypto.randomUUID()}`;
+    const targetConfig = getFundingTargetUnits(target);
+    if (targetConfig.rewardTokenSymbol !== 'USDC') {
+      throw new Error('Direct cross-chain funding currently supports USDC-funded quests and campaigns only. EURC funding still needs escrow-side conversion logic.');
+    }
+    if (!appEnv.arc.fundingRouterAddress) {
+      throw new Error('VITE_ARC_FUNDING_ROUTER_ADDRESS is required for direct cross-chain funding.');
+    }
+
+    const targetAmountUnits = targetConfig.totalUnits;
+    const bridgePlan = await createFundingBridgePlan({
+      sourceChainId,
+      targetAmountUnits,
+      recipient: appEnv.arc.fundingRouterAddress,
+      onProgress,
+    });
+
+    await requestFundingIntent({
+      intentId: paymentIntentId,
+      targetId: target.id,
+      targetType,
+      requesterIdentityId: Number(target.ownerIdentityId),
+      requesterWallet: account,
+      beneficiary: appEnv.arc.fundingRouterAddress,
+      sourceChainId,
+      destinationChainId: appEnv.arc.chainId,
+      tokenIn: sourceChain.usdcAddress,
+      tokenOut: appEnv.arc.usdcAddress,
+      amountIn: bridgePlan.sourceAmountUnits.toString(),
+      minAmountOut: targetAmountUnits.toString(),
+      quest: targetType === 'quest' ? target as Quest : undefined,
+      campaign: targetType === 'campaign' ? target as Campaign : undefined,
+    });
+
+    await completePaymentIntent(paymentIntentId, {
+      status: 'executing',
+    }).catch(() => undefined);
+
+    let bridgeCompleted = false;
+    try {
+      const bridge = await executeFundingBridge({
+        sourceChainId,
+        amount: bridgePlan.sourceAmountDecimal,
+        recipient: appEnv.arc.fundingRouterAddress,
+        onProgress,
       });
+      bridgeCompleted = true;
 
-      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      reportFundingProgress(onProgress, `Assigning forwarded USDC into the ${targetType} budget on Arc...`);
+      const settlement = targetType === 'campaign'
+        ? await settleFundingIntent(paymentIntentId, {
+            targetType: 'campaign',
+            amountOut: bridgePlan.expectedMintUnits.toString(),
+            bridgeTxHashes: bridge.txHashes,
+            campaign: target as Campaign,
+          })
+        : await settleFundingIntent(paymentIntentId, {
+            targetType: 'quest',
+            amountOut: bridgePlan.expectedMintUnits.toString(),
+            bridgeTxHashes: bridge.txHashes,
+            quest: target as Quest,
+          });
 
-      const fundedQuest = {
-        ...quest,
-        arcFundingTxHash: txHash,
-        status: 'pending_approval' as const,
-      };
-      await publishQuestToOrchestrator(fundedQuest);
+      reportFundingProgress(onProgress, `Cross-chain funding completed for this ${targetType}.`);
 
       return {
+        txHash: settlement.orchestratorTxHash,
         chainId: appEnv.arc.chainId,
-        txHash,
         settlementNetwork: 'arc',
         escrowAddress: appEnv.arc.escrowAddress,
+        paymentIntentId,
+        sourceChainId,
+        bridgeTxHashes: bridge.txHashes,
       };
+    } catch (error) {
+      await completePaymentIntent(paymentIntentId, {
+        status: 'failed',
+        failureReason: error instanceof Error ? error.message : 'Cross-chain funding failed.',
+      }).catch(() => undefined);
+      const detail = error instanceof Error ? error.message : 'Cross-chain funding failed.';
+      if (bridgeCompleted) {
+        throw new Error(`Cross-chain funding reached Arc but the backend relay still needs to finish task assignment for intent ${paymentIntentId}. ${detail}`);
+      }
+      throw new Error(detail);
+    }
+  };
+
+  return {
+    quoteFunding(quest) {
+      if (quest.campaignId) {
+        return {
+          budgetAmount: 0,
+          platformFeeAmount: 0,
+          totalAmount: 0,
+          rewardTokenSymbol: quest.rewardTokenSymbol,
+          gasTokenSymbol: 'USDC',
+          settlementNetwork: 'arc',
+        };
+      }
+
+      return {
+        budgetAmount: quest.totalBudget,
+        platformFeeAmount: quest.platformFeeAmount,
+        totalAmount: calculateFundingTotal(quest.totalBudget, quest.rewardTokenDecimals),
+        rewardTokenSymbol: quest.rewardTokenSymbol,
+        gasTokenSymbol: 'USDC',
+        settlementNetwork: 'arc',
+      };
+    },
+    quoteCampaignFunding(campaign) {
+      return {
+        budgetAmount: campaign.totalBudget,
+        platformFeeAmount: Number((campaign.totalBudget * 0.02).toFixed(campaign.rewardTokenDecimals)),
+        totalAmount: calculateFundingTotal(campaign.totalBudget, campaign.rewardTokenDecimals),
+        rewardTokenSymbol: campaign.rewardTokenSymbol as CampaignFundingQuote['rewardTokenSymbol'],
+        gasTokenSymbol: 'USDC',
+        settlementNetwork: 'arc',
+      };
+    },
+    async fundQuest(quest: Quest): Promise<ArcFundingReceipt> {
+      return fundQuestOnArc(quest);
+    },
+    async fundCampaign(campaign: Campaign): Promise<ArcFundingReceipt> {
+      return fundCampaignOnArc(campaign);
+    },
+    async bridgeFundQuest(quest: Quest, sourceChainId: number, onProgress?: FundingProgressReporter): Promise<ArcFundingReceipt> {
+      return bridgeFundTarget(quest, 'quest', sourceChainId, onProgress);
+    },
+    async bridgeFundCampaign(campaign: Campaign, sourceChainId: number, onProgress?: FundingProgressReporter): Promise<ArcFundingReceipt> {
+      return bridgeFundTarget(campaign, 'campaign', sourceChainId, onProgress);
     },
     async cancelPendingQuest(quest: Quest): Promise<ArcFundingReceipt> {
       if (!appEnv.arc.escrowAddress) {

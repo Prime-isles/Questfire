@@ -1,5 +1,6 @@
 import { appEnv } from '../env.js';
 import { hydrateQuests, type Quest, type ReviewActorType, type Submission } from '../quest-arena.js';
+import type { Campaign } from '../types/platform.js';
 import type { ClaimAuthorizationReceipt, HybridSubmissionSnapshot } from './types.js';
 import type { SignedSubmissionIntent } from './submission-intent.js';
 
@@ -71,6 +72,8 @@ export interface FundingIntentPayload {
   tokenOut: `0x${string}`;
   amountIn: string;
   minAmountOut: string;
+  quest?: Quest;
+  campaign?: Campaign;
 }
 
 export interface PayoutIntentPayload {
@@ -92,6 +95,24 @@ export interface CompletePaymentIntentPayload {
   orchestratorTxHash?: `0x${string}`;
   failureReason?: string;
 }
+
+export interface SettleQuestFundingIntentPayload {
+  targetType: 'quest';
+  amountOut: string;
+  bridgeTxHashes: `0x${string}`[];
+  quest: Quest;
+}
+
+export interface SettleCampaignFundingIntentPayload {
+  targetType: 'campaign';
+  amountOut: string;
+  bridgeTxHashes: `0x${string}`[];
+  campaign: Campaign;
+}
+
+export type SettleFundingIntentPayload =
+  | SettleQuestFundingIntentPayload
+  | SettleCampaignFundingIntentPayload;
 
 function getBaseUrl() {
   if (!appEnv.orchestratorUrl) {
@@ -119,18 +140,33 @@ export function buildQuestVerificationSpec(quest: Quest): QuestVerificationSpec 
     : trimmedDescription || trimmedTitle;
   const acceptanceCriteria = [
     `The submission should directly satisfy this quest objective: ${objective}`,
+    quest.track ? `The quest track is ${quest.track}. Use that context when deciding whether the task evidence is relevant.` : undefined,
+    `Review method is ${quest.reviewMethod}. If automated review is enabled, the verification decision should stand on the submitted evidence itself rather than waiting for manual interpretation.`,
     `The submitted evidence should match the required ${quest.taskType} format and be clearly attributable to the participant.`,
     `The quest runs from ${quest.startDate} until ${quest.endDate}. Evidence outside that window should be rejected.`,
     `The payout token for valid submissions is ${quest.rewardTokenSymbol}.`,
     'Evidence can be mixed across text, note, URL, image, and Arc transaction proof. Use whichever combination is actually present and sufficient for the task.',
     'Do not require a public URL unless the quest objective itself clearly requires one or the evidence type is explicitly URL-first.',
     'If the evidence is ambiguous, low quality, inconsistent, or insufficient to verify confidently, reject the submission.',
-  ];
+  ].filter((entry): entry is string => Boolean(entry));
   const verificationGuidance = [
     'Validate the quest against the real task instructions, not only against whether the participant restated every fact in the submission payload.',
     'When a transaction hash is present, inspect the onchain transaction and treat it as first-class evidence instead of a secondary note.',
     'When image URLs are present, analyze the images directly before deciding whether the quest was completed.',
   ];
+
+  if (quest.subTasks.length > 0) {
+    const subTaskSummary = quest.subTasks.map((subTask, index) => (
+      `${index + 1}. ${subTask.title}: ${subTask.description || 'No extra description'} (${subTask.taskType})`
+    ));
+    acceptanceCriteria.push(`This quest contains ${quest.subTasks.length} sub-task(s): ${subTaskSummary.join(' | ')}`);
+
+    if (quest.completionCondition?.type === 'complete_n') {
+      acceptanceCriteria.push(`The participant only succeeds if at least ${quest.completionCondition.requiredCount ?? 1} task(s) are completed, counting the primary quest task and the configured sub-tasks together.`);
+    } else {
+      acceptanceCriteria.push('The participant only succeeds if all required tasks and sub-tasks are completed.');
+    }
+  }
 
   if (quest.taskType !== 'text') {
     acceptanceCriteria.push('When a public URL is submitted, the verifier should open the linked content and confirm whether it satisfies the quest instead of requiring a separate screenshot or manual transcription of facts already visible on the page.');
@@ -320,6 +356,37 @@ export async function completePaymentIntent(intentId: string, payload: CompleteP
 
 export async function getPaymentIntent(intentId: string) {
   return readJson(`${getBaseUrl()}/payment-intents/${intentId}`);
+}
+
+export async function settleFundingIntent(intentId: string, payload: SettleFundingIntentPayload) {
+  return readJson<{
+    intentId: string;
+    status: 'completed';
+    amountOut: string;
+    orchestratorTxHash: `0x${string}`;
+    bridgeTxHashes: `0x${string}`[];
+  }>(`${getBaseUrl()}/funding-intents/${intentId}/settle`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function reconcileFundingIntent(intentId: string) {
+  return readJson<{
+    intentId: string;
+    status: 'completed';
+    amountOut: string;
+    orchestratorTxHash: `0x${string}`;
+    bridgeTxHashes?: `0x${string}`[];
+  }>(`${getBaseUrl()}/funding-intents/${intentId}/reconcile`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+    },
+  });
 }
 
 export function applyHybridSnapshot(submission: Submission, snapshot?: HybridSubmissionSnapshot): Submission {

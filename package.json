@@ -13,6 +13,8 @@
     "test:watch": "vitest",
     "typecheck:infra": "tsc -p tsconfig.scripts.json --noEmit",
     "arc:deploy:escrow": "tsx scripts/arc/deploy-escrow.ts",
+    "arc:migrate:escrow-suite": "tsx scripts/arc/migrate-escrow-suite.ts",
+    "arc:deploy:funding-router": "tsx scripts/arc/deploy-funding-router.ts",
     "genlayer:deploy:verifier": "tsx scripts/genlayer/deploy-verifier.ts",
     "genlayer:submit:verification": "tsx scripts/genlayer/submit-verification.ts",
     "orchestrator:serve": "tsx scripts/server/orchestrator.ts",

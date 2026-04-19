@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import CampLayout from '@/components/CampLayout';
 import QuestCard from '@/components/QuestCard';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
+import { useQuestFireSpacesByIds } from '@/hooks/use-questfire-registry';
 import { useWallet } from '@/contexts/WalletContext';
 import { DEFAULT_CLIENT_ADDRESS, DEFAULT_PARTICIPANT_ADDRESS, resolveActorAddress } from '@/lib/quest-arena';
 import { QUEST_TRACKS, type QuestTrack } from '@/lib/types/platform';
@@ -21,31 +22,40 @@ export default function QuestFeed() {
   const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
   const sponsoredScrollRef = useRef<HTMLDivElement>(null);
 
-  // FCFS: quests are active until budget exhausted or deadline reached
   const quests = allQuests
     .filter((q) => {
       if (q.status !== 'active') return false;
       if (q.clientAddress === clientAddress) return false;
-      // Show quest even if user submitted, unless they've claimed their reward
+
       const userSubs = submissions.filter(
-        (s) => s.questId === q.id && s.participantAddress === participantAddress
+        (s) => s.questId === q.id && s.participantAddress === participantAddress,
       );
       const hasClaimed = userSubs.some((s) => s.status === 'approved' && s.payoutStatus === 'paid');
       if (hasClaimed) return false;
       return true;
     })
-    .filter((q) => filter === 'all' || true) // Track filter — placeholder until quest has track field
+    .filter((q) => filter === 'all' || q.track === filter)
     .filter((q) => q.title.toLowerCase().includes(search.toLowerCase()));
 
-  // Sponsored/Featured quests (simulated — would be from pro spaces)
-  const sponsoredQuests = quests.slice(0, 4);
+  const { spaces } = useQuestFireSpacesByIds(
+    quests
+      .map((quest) => quest.spaceId)
+      .filter((spaceId): spaceId is string => Boolean(spaceId)),
+  );
+  const proSpaceIds = new Set(
+    spaces
+      .filter((space) => space.plan === 'pro')
+      .map((space) => space.id),
+  );
+  const sponsoredQuests = quests
+    .filter((quest) => Boolean(quest.spaceId) && proSpaceIds.has(quest.spaceId!))
+    .slice(0, 4);
   const regularQuests = quests;
 
   const scrollSponsored = (dir: 'left' | 'right') => {
     sponsoredScrollRef.current?.scrollBy({ left: dir === 'left' ? -300 : 300, behavior: 'smooth' });
   };
 
-  // Require wallet connection
   if (!isConnected) {
     return (
       <CampLayout title="Discover Quests">
@@ -65,11 +75,13 @@ export default function QuestFeed() {
   return (
     <CampLayout title="Discover Quests">
       <div className="space-y-4 sm:space-y-6">
-        {/* Sponsored/Featured Section */}
         {sponsoredQuests.length > 0 && (
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base sm:text-lg font-heading font-bold text-foreground">Featured Campaigns</h2>
+              <div>
+                <h2 className="text-base sm:text-lg font-heading font-bold text-foreground">Featured</h2>
+                <p className="text-xs text-muted-foreground font-body mt-0.5">Pro spaces only</p>
+              </div>
               <div className="flex gap-1">
                 <button onClick={() => scrollSponsored('left')} className="p-1.5 rounded-lg hover:bg-muted transition-colors">
                   <ChevronLeft className="w-4 h-4 text-muted-foreground" />
@@ -94,7 +106,6 @@ export default function QuestFeed() {
           </div>
         )}
 
-        {/* Search and Filters */}
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -108,7 +119,6 @@ export default function QuestFeed() {
           </div>
         </div>
 
-        {/* Track Filters */}
         <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
           {filters.slice(0, 12).map((f) => (
             <button

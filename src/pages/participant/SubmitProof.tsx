@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
-import { appEnv } from '@/lib/env';
+import { toast } from '@/components/ui/sonner';
 import { DEFAULT_PARTICIPANT_ADDRESS, getAttemptSummary, resolveActorAddress } from '@/lib/quest-arena';
 import { Loader2 } from 'lucide-react';
 
@@ -16,7 +16,6 @@ export default function SubmitProof() {
   const [url, setUrl] = useState('');
   const [textProof, setTextProof] = useState('');
   const [note, setNote] = useState('');
-  const [transactionHash, setTransactionHash] = useState('');
   const [imageUrlsText, setImageUrlsText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -24,38 +23,40 @@ export default function SubmitProof() {
     return <CampLayout title="Quest Not Found"><p className="text-muted-foreground font-body">This quest doesn't exist.</p></CampLayout>;
   }
 
+  const taskKind = quest.taskType === 'video' ? 'url' : quest.taskType;
+
   const participantAddress = resolveActorAddress(address, DEFAULT_PARTICIPANT_ADDRESS);
   const attempts = getAttemptSummary(quest, submissions, participantAddress);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
 
     const imageUrls = imageUrlsText
       .split('\n')
       .map((value) => value.trim())
       .filter(Boolean);
 
+    if (taskKind === 'image' && imageUrls.length === 0) {
+      toast.error('Add at least one image URL.');
+      return;
+    }
+
+    setIsSubmitting(true);
+
     await submitSubmission({
       questId: quest.id,
       participantAddress,
-      evidence: quest.taskType === 'text'
+      evidence: taskKind === 'text'
         ? {
             type: 'text',
             text: textProof,
             note: note || undefined,
-            url: url || undefined,
-            transactionHash: transactionHash || undefined,
-            chainId: transactionHash ? appEnv.arc.chainId : undefined,
           }
         : {
-            type: quest.taskType,
-            url: url || undefined,
-            text: textProof || undefined,
+            type: taskKind,
+            url: taskKind === 'url' ? url || undefined : undefined,
             note: note || undefined,
-            imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
-            transactionHash: transactionHash || undefined,
-            chainId: transactionHash ? appEnv.arc.chainId : undefined,
+            imageUrls: taskKind === 'image' && imageUrls.length > 0 ? imageUrls : undefined,
           },
     });
     await new Promise((r) => setTimeout(r, 400));
@@ -71,7 +72,7 @@ export default function SubmitProof() {
         <form onSubmit={handleSubmit} className="wood-card p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
           <div className="paper-card p-3 sm:p-4 space-y-1">
             <p className="text-sm text-muted-foreground font-body">
-              Task Type: <span className="font-heading font-semibold text-foreground capitalize">{quest.taskType}</span>
+              Task Type: <span className="font-heading font-semibold text-foreground capitalize">{taskKind}</span>
             </p>
             <p className="text-sm text-muted-foreground font-body">
               Reward: <span className="font-heading font-semibold text-terracotta">{quest.rewardPerSubmission} {quest.rewardTokenSymbol}</span>
@@ -79,101 +80,82 @@ export default function SubmitProof() {
             <p className="text-sm text-muted-foreground font-body">
               Attempts Remaining: <span className="font-heading font-semibold text-foreground">{attempts.remainingAttempts}</span>
             </p>
-            {quest.taskType === 'text' && (
+            {taskKind === 'text' && (
               <p className="text-sm text-muted-foreground font-body">
                 Word Rules: <span className="font-heading font-semibold text-foreground">{quest.textMinimumWords ?? 0}{quest.textMaximumWords ? `-${quest.textMaximumWords}` : '+'} words</span>
               </p>
             )}
           </div>
 
-          <div>
-            <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">
-              {quest.taskType === 'text' ? 'Your Submission' : 'Context / Notes'}
-            </label>
-            <textarea
-              required={quest.taskType === 'text'}
-              rows={quest.taskType === 'text' ? 6 : 4}
-              value={quest.taskType === 'text' ? textProof : note}
-              onChange={(e) => quest.taskType === 'text' ? setTextProof(e.target.value) : setNote(e.target.value)}
-              placeholder={quest.taskType === 'text' ? 'Write your submission here...' : 'Add any useful context for the verifier.'}
-              className={`${inputClass} resize-none`}
-            />
-          </div>
-
-          {quest.taskType !== 'text' && (
-            <>
-              <div>
-                <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Public URL</label>
-                <input
-                  type="url"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder={quest.taskType === 'image' ? 'https://example.com/proof-or-post' : 'https://example.com/post-or-page'}
-                  className={inputClass}
-                />
-              </div>
-
-              {quest.taskType === 'image' && (
-                <div>
-                  <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Image URLs</label>
-                  <textarea
-                    rows={4}
-                    value={imageUrlsText}
-                    onChange={(e) => setImageUrlsText(e.target.value)}
-                    placeholder={'https://example.com/image-1.png\nhttps://example.com/image-2.png'}
-                    className={`${inputClass} resize-none`}
-                  />
-                  <p className="mt-1 text-xs text-muted-foreground font-body">One public image URL per line.</p>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Arc Transaction Hash</label>
-                <input
-                  type="text"
-                  value={transactionHash}
-                  onChange={(e) => setTransactionHash(e.target.value)}
-                  placeholder="0x..."
-                  className={inputClass}
-                />
-                <p className="mt-1 text-xs text-muted-foreground font-body">Use this for onchain quests or when the proof is easier to verify from Arc directly.</p>
-              </div>
-            </>
+          {taskKind === 'text' && (
+            <div>
+              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Your submission</label>
+              <textarea
+                required
+                rows={6}
+                value={textProof}
+                onChange={(e) => setTextProof(e.target.value)}
+                placeholder="Write your submission here..."
+                className={`${inputClass} resize-none`}
+              />
+            </div>
           )}
 
-          {quest.taskType === 'text' && (
-            <>
-              <div>
-                <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Optional Public URL</label>
-                <input
-                  type="url"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://example.com/supporting-proof"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Optional Arc Transaction Hash</label>
-                <input
-                  type="text"
-                  value={transactionHash}
-                  onChange={(e) => setTransactionHash(e.target.value)}
-                  placeholder="0x..."
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Optional Note</label>
-                <textarea
-                  rows={3}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Anything else the verifier should know."
-                  className={`${inputClass} resize-none`}
-                />
-              </div>
-            </>
+          {taskKind === 'url' && (
+            <div>
+              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Link</label>
+              <input
+                type="url"
+                required
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://..."
+                className={inputClass}
+              />
+            </div>
+          )}
+
+          {taskKind === 'image' && (
+            <div>
+              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Image URLs</label>
+              <textarea
+                rows={4}
+                required={false}
+                value={imageUrlsText}
+                onChange={(e) => setImageUrlsText(e.target.value)}
+                placeholder={'https://example.com/image-1.png\nhttps://example.com/image-2.png'}
+                className={`${inputClass} resize-none`}
+              />
+              <p className="mt-1 text-xs text-muted-foreground font-body">One public image URL per line.</p>
+            </div>
+          )}
+
+          {quest.taskType !== 'text' && (
+            <div>
+              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">
+                {quest.taskType === 'image' ? 'Notes for the reviewer' : 'Context / notes'}
+              </label>
+              <textarea
+                rows={4}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Anything that helps verify your submission."
+                className={`${inputClass} resize-none`}
+              />
+            </div>
+          )}
+
+          {taskKind === 'text' && (
+            <div>
+              <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Note <span className="text-xs font-normal text-muted-foreground">(optional)</span></label>
+              <textarea
+                rows={3}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Anything else the verifier should know."
+                className={`${inputClass} resize-none`}
+              />
+            </div>
           )}
 
           <button type="submit" disabled={isSubmitting} className="btn-camp w-full">

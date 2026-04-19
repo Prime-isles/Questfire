@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { deploymentPaths } from './env.js';
+import type { Quest } from '../../src/lib/quest-arena.js';
+import type { Campaign } from '../../src/lib/types/platform.js';
 
 export type PaymentIntentStatus =
   | 'requested'
@@ -29,6 +31,9 @@ export interface FundingIntentRecord {
   routeSummary: string;
   status: PaymentIntentStatus;
   orchestratorTxHash?: `0x${string}`;
+  questSnapshot?: Quest;
+  campaignSnapshot?: Campaign;
+  bridgeTxHashes?: `0x${string}`[];
   createdAt: string;
   updatedAt: string;
   failureReason?: string;

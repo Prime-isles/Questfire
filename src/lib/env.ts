@@ -20,6 +20,10 @@ export const appEnv = {
   runtimeMode: getEnv('VITE_QUEST_ARENA_RUNTIME', 'local') as QuestArenaRuntimeMode,
   walletConnectProjectId: getEnv('VITE_WALLETCONNECT_PROJECT_ID', ''),
   orchestratorUrl: getEnv('VITE_QUESTFIRE_ORCHESTRATOR_URL', ''),
+  media: {
+    cloudinaryCloudName: getEnv('VITE_CLOUDINARY_CLOUD_NAME', ''),
+    cloudinaryUploadPreset: getEnv('VITE_CLOUDINARY_UPLOAD_PRESET', ''),
+  },
   arc: {
     rpcUrl: getEnv('VITE_ARC_RPC_URL', 'https://rpc.testnet.arc.network'),
     chainId: parseNumber('VITE_ARC_CHAIN_ID', 5_042_002),
@@ -31,6 +35,7 @@ export const appEnv = {
     registryAddress: getEnv('VITE_ARC_REGISTRY_ADDRESS', '') as `0x${string}` | '',
     escrowAddress: getEnv('VITE_ARC_ESCROW_ADDRESS', '') as `0x${string}` | '',
     claimRouterAddress: getEnv('VITE_ARC_CLAIM_ROUTER_ADDRESS', '') as `0x${string}` | '',
+    fundingRouterAddress: getEnv('VITE_ARC_FUNDING_ROUTER_ADDRESS', '') as `0x${string}` | '',
   },
   genlayer: {
     rpcUrl: getEnv('VITE_GENLAYER_RPC_URL', ''),

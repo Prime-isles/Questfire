@@ -68,6 +68,7 @@ flowchart LR
 
 - `Registry` owns identity, spaces, memberships, plans, and admin state
 - `Escrow` owns campaign and quest budget custody on Arc
+- `FundingRouter` owns destination-side cross-chain funding execution on Arc
 - `Verifier` owns the decision about whether a quest was completed
 - `Orchestrator` owns submission dispatch, decision reconciliation, retries, and Arc-side authorization calls
 - `ClaimRouter` owns payout preference resolution at claim time
@@ -76,20 +77,33 @@ flowchart LR
 
 ### Target behavior
 
-A sponsor should be able to fund a quest or campaign from another supported chain and land funds directly inside the Arc escrow contract.
+A sponsor should be able to fund a quest or campaign from another supported chain and have the destination-side funding flow assign the funds to the exact target without a second user action.
 
 ### Product behavior
 
 1. Sponsor creates a quest or campaign in the app.
-2. App computes the target Arc escrow address and funding intent.
+2. App computes the destination funding payload and the Arc `FundingRouter` address.
 3. Sponsor chooses source chain and supported stablecoin.
 4. App initiates bridge flow from the sponsor wallet.
-5. Funds arrive at the Arc-side escrow contract.
-6. Escrow records the funding against the quest or campaign.
+5. Funds arrive at the Arc-side `FundingRouter`.
+6. In the current V2.2 path, the orchestrator relays the stored funding intent into `FundingRouter`.
+7. `FundingRouter` transfers the bridged stablecoin into `Escrow`.
+8. `FundingRouter` assigns the funds to the exact quest or campaign.
+
+### Funding phases
+
+- `V2.2`
+  Use Arc App Kit forwarding and bridge directly into `FundingRouter`, with the orchestrator acting as the destination executor after mint completion.
+
+- `V2.3`
+  Replace the relayed destination-execution step with a custom CCTP destination-message flow so the bridge carries deterministic funding instructions and the destination-side funding logic executes as part of the protocol flow itself.
 
 ### Contract responsibilities
 
-- `QuestRewardsEscrow` must accept direct stablecoin funding tied to a quest or campaign identifier
+- `QuestFundingRouter` must receive bridged stablecoins together with deterministic funding metadata
+- `QuestFundingRouter` must reject replayed funding intents
+- `QuestFundingRouter` must transfer bridged funds into `QuestRewardsEscrow` and assign them to the intended quest or campaign
+- `QuestRewardsEscrow` must continue owning budget, fees, refunds, and reserved payout accounting
 - `QuestRewardsEscrow` must distinguish budget, fees, refunds, and reserved payout amounts
 - funding must not rely on the orchestrator as the holder of bridged assets
 
@@ -97,13 +111,15 @@ A sponsor should be able to fund a quest or campaign from another supported chai
 
 - gather source chain, token, amount, and target quest or campaign
 - surface estimate and route details before the user signs
-- pass the escrow contract as the destination for supported bridge paths
+- pass the funding router as the destination for supported bridge paths
+- include deterministic funding payload data that the destination router can execute
 - reconcile funding status after bridge completion
 
 ### Orchestrator responsibilities
 
-- optional indexing and reconciliation only
-- no normal-path custody or bridge execution ownership
+- `V2.2`: indexing, reconciliation, and destination execution relay for the funding router
+- `V2.3`: indexing and reconciliation only
+- no custody role in either phase
 
 ## Verification Integration
 
@@ -210,32 +226,42 @@ Examples:
 
 ### Phase 2: Direct funding integration
 
-- wire frontend funding flow to Arc bridge path for supported chains and assets
-- route bridged funds directly into escrow
+- create the Arc-side `QuestFundingRouter`
+- wire frontend funding flow to the router destination path for supported chains and assets
+- route bridged funds through the router into escrow and assign them to the exact quest or campaign
 - store funding reconciliation state without making the orchestrator the fund holder
+- use forwarded minting plus orchestrator relay as the current production-grade bridge path
 
-### Phase 3: Verifier alignment
+### Phase 3: Custom CCTP destination-message funding
+
+- define a deterministic funding payload schema for quests and campaigns
+- move source-side bridge initiation from plain recipient delivery to custom CCTP message delivery
+- make destination-side funding execution part of the bridge message flow instead of a backend relay
+- keep `QuestFundingRouter` as the destination executor, but remove the orchestrator from the normal-path funding completion step
+- add replay, malformed-message, and partial-execution safety tests
+
+### Phase 4: Verifier alignment
 
 - update quest specification model for internet-native and onchain quests
 - align GenLayer verifier input/output schema with claim authorization needs
 - add direct-mode tests with `genlayer-test`
 - add Studio or network-backed integration tests for critical verification paths
 
-### Phase 4: ClaimRouter introduction
+### Phase 5: ClaimRouter introduction
 
 - create the Arc-side claim routing contract
 - move payout-path selection out of escrow
 - keep escrow responsible for release authorization and accounting only
 - change frontend claim UX to capture settlement preference
 
-### Phase 5: Conversion-aware settlement
+### Phase 6: Conversion-aware settlement
 
 - define the supported stablecoin set for Arc-native conversion
 - define the minimum-output and slippage model for claim-time conversion
 - integrate conversion-aware routing into ClaimRouter or the ClaimRouter execution path
 - keep unsupported routes outside the normal path until explicitly designed
 
-### Phase 6: Operational hardening
+### Phase 7: Operational hardening
 
 - persistence and replay-safe reconciliation for funding and claim routes
 - observability for GenLayer latency, funding completion, claim routing success, and payout completion
@@ -257,6 +283,7 @@ The current data model should be extended with:
 
 ## Recommended Contract Additions
 
+- `QuestFundingRouter.sol`
 - `QuestClaimRouter.sol`
 - optional route-status events emitted by both escrow and router
 - explicit authorization interface between escrow and claim router

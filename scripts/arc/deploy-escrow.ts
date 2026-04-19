@@ -9,6 +9,7 @@ async function main() {
     registryAddress: deployment.registryAddress,
     escrowAddress: deployment.escrowAddress,
     claimRouterAddress: deployment.claimRouterAddress,
+    fundingRouterAddress: deployment.fundingRouterAddress,
     usdcAddress: deployment.usdcAddress,
     eurcAddress: deployment.eurcAddress,
     supportedTokens: deployment.supportedTokens as Array<{
@@ -28,6 +29,7 @@ async function main() {
     registryAddress: deployment.registryAddress,
     escrowAddress: deployment.escrowAddress,
     claimRouterAddress: deployment.claimRouterAddress,
+    fundingRouterAddress: deployment.fundingRouterAddress,
     txHash: deployment.escrowTxHash,
     operatorAddress: deployment.operatorAddress,
   }, null, 2));

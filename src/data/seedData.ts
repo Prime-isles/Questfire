@@ -9,8 +9,10 @@ const LEGACY_DEMO_SUBMISSION_IDS = new Set(['s1', 's2', 's3', 's4', 's5']);
 export function createInitialQuestArenaState(): QuestArenaState {
   return {
     quests: [],
+    campaigns: [],
     submissions: [],
     pendingFundingQuestId: null,
+    pendingFundingCampaignId: null,
     fallbackModeEnabled: false,
   };
 }
@@ -26,10 +28,12 @@ export function stripHybridRuntimeState(state: QuestArenaState): QuestArenaState
 
   return {
     quests: hydrateQuests(quests, submissions),
+    campaigns: state.campaigns ?? [],
     submissions,
     pendingFundingQuestId: state.pendingFundingQuestId && liveQuestIds.has(state.pendingFundingQuestId)
       ? state.pendingFundingQuestId
       : null,
+    pendingFundingCampaignId: state.pendingFundingCampaignId ?? null,
     fallbackModeEnabled: state.fallbackModeEnabled ?? false,
   };
 }
@@ -59,7 +63,16 @@ function migrateQuest(quest: Quest | Record<string, unknown>) {
 
   return {
     ...quest,
+    ownerIdentityId: String(quest.ownerIdentityId ?? ''),
+    spaceId: typeof quest.spaceId === 'string' && quest.spaceId.length > 0 ? quest.spaceId : undefined,
+    campaignId: typeof quest.campaignId === 'string' && quest.campaignId.length > 0 ? quest.campaignId : undefined,
     taskType: normalizeTaskType(String(quest.taskType ?? 'text')),
+    reviewMethod: (quest.reviewMethod ?? 'manual') as Quest['reviewMethod'],
+    track: typeof quest.track === 'string' ? quest.track as Quest['track'] : undefined,
+    subTasks: Array.isArray(quest.subTasks) ? quest.subTasks as Quest['subTasks'] : [],
+    completionCondition: typeof quest.completionCondition === 'object' && quest.completionCondition
+      ? quest.completionCondition as Quest['completionCondition']
+      : undefined,
     rewardTokenSymbol: (quest.rewardTokenSymbol ?? 'USDC') as Quest['rewardTokenSymbol'],
     rewardTokenAddress: (quest.rewardTokenAddress ?? appEnv.arc.usdcAddress) as `0x${string}`,
     rewardTokenDecimals,
@@ -121,10 +134,12 @@ export function stripLegacyDemoData(state: QuestArenaState): QuestArenaState {
 
   return {
     quests: hydrateQuests(quests, submissions),
+    campaigns: state.campaigns ?? [],
     submissions,
     pendingFundingQuestId: state.pendingFundingQuestId && liveQuestIds.has(state.pendingFundingQuestId)
       ? state.pendingFundingQuestId
       : null,
+    pendingFundingCampaignId: state.pendingFundingCampaignId ?? null,
     fallbackModeEnabled: state.fallbackModeEnabled ?? false,
   };
 }

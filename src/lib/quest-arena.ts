@@ -1,4 +1,12 @@
 import { formatUnits, parseUnits } from 'viem';
+import {
+  createCampaignId,
+  type Campaign,
+  type QuestCondition,
+  type QuestTrack,
+  type ReviewMethod,
+  type SubQuest,
+} from './types/platform';
 
 export type TaskType = 'image' | 'video' | 'text' | 'url';
 export type StableTokenSymbol = 'USDC' | 'EURC';
@@ -21,9 +29,16 @@ export interface SubmissionEvidence {
 
 export interface Quest {
   id: string;
+  ownerIdentityId: string;
+  spaceId?: string;
+  campaignId?: string;
   title: string;
   description: string;
   taskType: TaskType;
+  track?: QuestTrack;
+  reviewMethod: ReviewMethod;
+  subTasks: SubQuest[];
+  completionCondition?: QuestCondition;
   rewardTokenSymbol: StableTokenSymbol;
   rewardTokenAddress: `0x${string}`;
   rewardTokenDecimals: number;
@@ -90,9 +105,16 @@ export interface AdminStats {
 }
 
 export interface QuestDraftInput {
+  ownerIdentityId: string;
+  spaceId?: string;
+  campaignId?: string;
   title: string;
   description: string;
   taskType: TaskType;
+  track?: QuestTrack;
+  reviewMethod: ReviewMethod;
+  subTasks: SubQuest[];
+  completionCondition?: QuestCondition;
   rewardTokenSymbol: StableTokenSymbol;
   rewardTokenAddress: `0x${string}`;
   rewardTokenDecimals: number;
@@ -111,6 +133,26 @@ interface ExistingDraftQuestOptions {
   createdAt: string;
 }
 
+export interface CampaignDraftInput {
+  ownerIdentityId: string;
+  spaceId: string;
+  name: string;
+  description: string;
+  logoUrl: string;
+  rewardTokenSymbol: StableTokenSymbol;
+  rewardTokenAddress: `0x${string}`;
+  rewardTokenDecimals: number;
+  totalBudget: string;
+  startDate: string;
+  endDate: string;
+}
+
+interface ExistingDraftCampaignOptions {
+  id: string;
+  createdAt: string;
+  fundedAt?: string;
+}
+
 export interface SubmissionInput {
   questId: string;
   participantAddress: string;
@@ -119,8 +161,10 @@ export interface SubmissionInput {
 
 export interface QuestArenaState {
   quests: Quest[];
+  campaigns: Campaign[];
   submissions: Submission[];
   pendingFundingQuestId: string | null;
+  pendingFundingCampaignId: string | null;
   fallbackModeEnabled: boolean;
 }
 
@@ -156,6 +200,29 @@ function addDays(dateIso: string, days: number) {
   const date = new Date(dateIso);
   date.setDate(date.getDate() + days);
   return date.toISOString();
+}
+
+function parseRequiredDate(value: string, label: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`${label} is invalid.`);
+  }
+
+  return date;
+}
+
+function assertValidScheduleWindow(startDate: string, endDate: string, nowIso: string, label: 'Quest' | 'Campaign') {
+  const now = parseRequiredDate(nowIso, 'Current time');
+  const startAt = parseRequiredDate(startDate, `${label} start date`);
+  const endAt = parseRequiredDate(endDate, `${label} end date`);
+
+  if (endAt <= startAt) {
+    throw new Error(`${label} end date must be after the start date.`);
+  }
+
+  if (endAt <= now) {
+    throw new Error(`${label} end date must be in the future before funding.`);
+  }
 }
 
 function getWordCount(text?: string) {
@@ -443,6 +510,8 @@ function buildQuestFromDraft(
   nowIso: string,
   existing?: ExistingDraftQuestOptions,
 ): Quest {
+  assertValidScheduleWindow(input.startDate, input.endDate, nowIso, 'Quest');
+
   const rewardPerSubmissionUnits = parseUnits(input.rewardPerSubmission, input.rewardTokenDecimals).toString();
   const totalBudgetUnits = parseUnits(input.totalBudget, input.rewardTokenDecimals).toString();
   const platformFeeAmountUnits = computePlatformFeeUnits(totalBudgetUnits);
@@ -459,11 +528,29 @@ function buildQuestFromDraft(
     input.rewardTokenDecimals,
   );
 
+  const normalizedSubTasks = input.subTasks.map((subTask) => {
+    const normalizedTaskType = normalizeTaskType(subTask.taskType);
+
+    return {
+      id: subTask.id,
+      title: subTask.title.trim(),
+      description: subTask.description.trim(),
+      taskType: normalizedTaskType === 'image' || normalizedTaskType === 'text' ? normalizedTaskType : 'url',
+    } satisfies SubQuest;
+  });
+
   return {
     id: existing?.id ?? createQuestId(),
+    ownerIdentityId: input.ownerIdentityId,
+    spaceId: input.spaceId,
+    campaignId: input.campaignId,
     title: input.title.trim(),
     description: input.description.trim(),
     taskType: normalizeTaskType(input.taskType),
+    track: input.track,
+    reviewMethod: input.reviewMethod,
+    subTasks: normalizedSubTasks,
+    completionCondition: input.completionCondition,
     rewardTokenSymbol: input.rewardTokenSymbol,
     rewardTokenAddress: input.rewardTokenAddress,
     rewardTokenDecimals: input.rewardTokenDecimals,
@@ -506,6 +593,64 @@ export function updateQuestDraftFromInput(existingQuest: Quest, input: QuestDraf
     id: existingQuest.id,
     createdAt: existingQuest.createdAt,
   });
+}
+
+function buildCampaignFromDraft(
+  input: CampaignDraftInput,
+  nowIso: string,
+  existing?: ExistingDraftCampaignOptions,
+): Campaign {
+  assertValidScheduleWindow(input.startDate, input.endDate, nowIso, 'Campaign');
+
+  const totalBudgetUnits = parseUnits(input.totalBudget, input.rewardTokenDecimals).toString();
+  const totalBudget = roundDisplayAmount(
+    formatTokenNumber(totalBudgetUnits, input.rewardTokenDecimals),
+    input.rewardTokenDecimals,
+  );
+
+  return {
+    id: existing?.id ?? createCampaignId(),
+    name: input.name.trim(),
+    description: input.description.trim(),
+    logoUrl: input.logoUrl.trim(),
+    rewardTokenSymbol: input.rewardTokenSymbol,
+    rewardTokenAddress: input.rewardTokenAddress,
+    rewardTokenDecimals: input.rewardTokenDecimals,
+    totalBudget,
+    totalBudgetUnits,
+    budgetRemaining: totalBudget,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    spaceId: input.spaceId,
+    ownerIdentityId: input.ownerIdentityId,
+    createdAt: existing?.createdAt ?? nowIso,
+    fundedAt: existing?.fundedAt,
+    status: existing?.fundedAt ? 'active' : 'draft',
+  };
+}
+
+export function createCampaignFromDraft(input: CampaignDraftInput, nowIso: string): Campaign {
+  return buildCampaignFromDraft(input, nowIso);
+}
+
+export function updateCampaignDraftFromInput(existingCampaign: Campaign, input: CampaignDraftInput, nowIso: string): Campaign {
+  if (existingCampaign.status !== 'draft') {
+    throw new Error('Only draft campaigns can be edited.');
+  }
+
+  return buildCampaignFromDraft(input, nowIso, {
+    id: existingCampaign.id,
+    createdAt: existingCampaign.createdAt,
+    fundedAt: existingCampaign.fundedAt,
+  });
+}
+
+export function assertQuestFundingWindow(quest: Quest, nowIso: string) {
+  assertValidScheduleWindow(quest.startDate, quest.endDate, nowIso, 'Quest');
+}
+
+export function assertCampaignFundingWindow(campaign: Campaign, nowIso: string) {
+  assertValidScheduleWindow(campaign.startDate, campaign.endDate, nowIso, 'Campaign');
 }
 
 export function validateSubmission(quest: Quest, payload: SubmissionInput, existingSubmissions: Submission[], nowIso: string): SubmissionAssessment {

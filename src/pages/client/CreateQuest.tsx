@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
+import { toast } from '@/components/ui/sonner';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
+import { useQuestFireIdentity, useQuestFireSpace } from '@/hooks/use-questfire-registry';
 import { DEFAULT_CLIENT_ADDRESS, resolveActorAddress, type StableTokenSymbol } from '@/lib/quest-arena';
 import { getSupportedStableTokens } from '@/lib/protocol/stable-tokens';
-import { QUEST_TRACKS, type QuestTrack, type ReviewMethod } from '@/lib/types/platform';
+import { QUEST_TRACKS, type QuestCondition, type QuestTrack, type ReviewMethod } from '@/lib/types/platform';
 import { PlusCircle, X } from 'lucide-react';
 import {
   Dialog,
@@ -40,8 +42,9 @@ function fromIsoDateTime(value: string) {
 export default function CreateQuest() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { createQuestDraft, updateQuestDraft, getQuest } = useQuestArena();
+  const { createQuestDraft, updateQuestDraft, getQuest, getCampaign } = useQuestArena();
   const { address } = useWallet();
+  const { identity } = useQuestFireIdentity();
   const supportedTokens = getSupportedStableTokens();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [title, setTitle] = useState('');
@@ -67,8 +70,12 @@ export default function CreateQuest() {
 
   const questId = searchParams.get('questId');
   const spaceId = searchParams.get('spaceId');
+  const campaignId = searchParams.get('campaignId');
   const editingQuest = questId ? getQuest(questId) : undefined;
+  const { space } = useQuestFireSpace(spaceId ?? undefined);
+  const campaign = campaignId ? getCampaign(campaignId) : undefined;
   const isEditingDraft = editingQuest?.status === 'draft';
+  const isCampaignQuest = Boolean(campaignId);
 
   useEffect(() => {
     if (!editingQuest || editingQuest.status !== 'draft') return;
@@ -84,7 +91,23 @@ export default function CreateQuest() {
     setStartDate(fromIsoDateTime(editingQuest.startDate));
     setEndDate(fromIsoDateTime(editingQuest.endDate));
     setTotalBudget(String(editingQuest.totalBudget));
+    setTrack(editingQuest.track ?? '');
+    setReviewMethod(editingQuest.reviewMethod);
+    setSubTasks(editingQuest.subTasks);
+    setCondition(editingQuest.completionCondition?.type ?? 'complete_all');
+    setConditionN(String(editingQuest.completionCondition?.requiredCount ?? 1));
   }, [editingQuest]);
+
+  useEffect(() => {
+    if (!campaign || isEditingDraft) {
+      return;
+    }
+
+    setRewardTokenSymbol(campaign.rewardTokenSymbol);
+    setTotalBudget(String(campaign.budgetRemaining));
+    setStartDate(fromIsoDateTime(campaign.startDate));
+    setEndDate(fromIsoDateTime(campaign.endDate));
+  }, [campaign, isEditingDraft]);
 
   const selectedToken = supportedTokens.find((token) => token.symbol === rewardTokenSymbol) ?? supportedTokens[0];
 
@@ -110,15 +133,62 @@ export default function CreateQuest() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!selectedToken) return;
+    if (!identity) {
+      toast.error('Create an Arc identity before creating quests.');
+      return;
+    }
+    if (spaceId && !space) {
+      toast.error('The selected space could not be loaded from the registry.');
+      return;
+    }
+    if (isCampaignQuest && !campaign) {
+      toast.error('The selected campaign could not be loaded.');
+      return;
+    }
+    if (isCampaignQuest && campaign.status !== 'active') {
+      toast.error('Campaign quests can only be registered after the campaign has been funded on Arc.');
+      return;
+    }
+    if (isCampaignQuest && campaign.spaceId !== spaceId) {
+      toast.error('Campaign and space ownership are out of sync.');
+      return;
+    }
+    if (reviewMethod !== 'manual' && !track) {
+      toast.error('Select a quest track before using automated review.');
+      return;
+    }
+    if (subTasks.some((subTask) => !subTask.title.trim())) {
+      toast.error('Every sub-task needs a title.');
+      return;
+    }
 
     setIsSubmitting(true);
+    const normalizedSubTasks = subTasks.map((subTask) => ({
+      ...subTask,
+      title: subTask.title.trim(),
+      description: subTask.description.trim(),
+    })).filter((subTask) => subTask.title.length > 0);
+    const completionCondition: QuestCondition | undefined = normalizedSubTasks.length > 0
+      ? (
+          condition === 'complete_n'
+            ? { type: 'complete_n', requiredCount: Number(conditionN) }
+            : { type: 'complete_all' }
+        )
+      : undefined;
     const input = {
+      ownerIdentityId: identity.id,
+      spaceId: spaceId ?? undefined,
+      campaignId: campaignId ?? undefined,
       title,
       description,
       taskType,
-      rewardTokenSymbol: selectedToken.symbol,
-      rewardTokenAddress: selectedToken.address,
-      rewardTokenDecimals: selectedToken.decimals,
+      track: track || undefined,
+      reviewMethod,
+      subTasks: normalizedSubTasks,
+      completionCondition,
+      rewardTokenSymbol: (campaign?.rewardTokenSymbol ?? selectedToken.symbol),
+      rewardTokenAddress: (campaign?.rewardTokenAddress ?? selectedToken.address),
+      rewardTokenDecimals: (campaign?.rewardTokenDecimals ?? selectedToken.decimals),
       rewardPerSubmission,
       maxParticipants: Number(maxParticipants),
       maxAttemptsPerParticipant: Number(maxAttemptsPerParticipant),
@@ -126,7 +196,7 @@ export default function CreateQuest() {
       textMaximumWords: taskType === 'text' && textMaximumWords ? Number(textMaximumWords) : undefined,
       startDate: toIsoDateTime(startDate),
       endDate: toIsoDateTime(endDate),
-      totalBudget,
+      totalBudget: isCampaignQuest ? '0' : totalBudget,
     };
     const clientAddress = resolveActorAddress(address, DEFAULT_CLIENT_ADDRESS);
 
@@ -146,7 +216,13 @@ export default function CreateQuest() {
           {spaceId && (
             <div className="paper-card p-3 flex items-center gap-2 border border-sage/30">
               <span className="text-xs font-body text-muted-foreground">Creating quest for space</span>
-              <span className="badge-wooden text-xs">{spaceId}</span>
+              <span className="badge-wooden text-xs">{space?.name ?? spaceId}</span>
+            </div>
+          )}
+          {campaign && (
+            <div className="paper-card p-3 flex items-center gap-2 border border-terracotta/30">
+              <span className="text-xs font-body text-muted-foreground">Linked campaign</span>
+              <span className="badge-wooden text-xs">{campaign.name}</span>
             </div>
           )}
 
@@ -201,11 +277,21 @@ export default function CreateQuest() {
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <div>
               <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Reward Token</label>
-              <select value={rewardTokenSymbol} onChange={(e) => setRewardTokenSymbol(e.target.value as StableTokenSymbol)} className={inputClass}>
+              <select
+                value={rewardTokenSymbol}
+                onChange={(e) => setRewardTokenSymbol(e.target.value as StableTokenSymbol)}
+                className={inputClass}
+                disabled={isCampaignQuest}
+              >
                 {supportedTokens.map((token) => (
                   <option key={token.symbol} value={token.symbol}>{token.symbol}</option>
                 ))}
               </select>
+              {isCampaignQuest && (
+                <p className="text-xs text-muted-foreground font-body mt-1">
+                  Campaign quests inherit the campaign token and do not choose a separate reward token.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Reward per Submission</label>
@@ -252,11 +338,30 @@ export default function CreateQuest() {
           </div>
 
           <div>
-            <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">Total Budget</label>
+            <label className="block text-sm font-heading font-semibold text-foreground mb-1.5">
+              {isCampaignQuest ? 'Campaign Budget Source' : 'Total Budget'}
+            </label>
             <div className="relative">
-              <input type="number" step="0.000001" required min={0.000001} value={totalBudget} onChange={(e) => setTotalBudget(e.target.value)} placeholder="2500" className={`${inputClass} pr-14`} />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-body">{selectedToken?.symbol ?? 'USDC'}</span>
+              <input
+                type="number"
+                step="0.000001"
+                required
+                min={isCampaignQuest ? 0 : 0.000001}
+                value={isCampaignQuest ? String(campaign?.budgetRemaining ?? 0) : totalBudget}
+                onChange={(e) => setTotalBudget(e.target.value)}
+                placeholder="2500"
+                className={`${inputClass} pr-14`}
+                disabled={isCampaignQuest}
+              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground font-body">
+                {campaign?.rewardTokenSymbol ?? selectedToken?.symbol ?? 'USDC'}
+              </span>
             </div>
+            {isCampaignQuest && (
+              <p className="text-xs text-muted-foreground font-body mt-1">
+                This quest inherits funding from the campaign pool. The next step only registers the quest on Arc.
+              </p>
+            )}
           </div>
 
           {/* Sub-Tasks */}

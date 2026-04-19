@@ -3,6 +3,9 @@ pragma solidity ^0.8.24;
 
 contract QuestFireRegistry {
     uint256 public constant MAX_SPACES_PER_IDENTITY = 100;
+    uint8 public constant SPACE_PLAN_FREE = 0;
+    uint8 public constant SPACE_PLAN_PRO = 1;
+    uint8 public constant SPACE_ROLE_CREATOR = 0;
 
     struct Identity {
         uint256 id;
@@ -24,7 +27,7 @@ contract QuestFireRegistry {
         string intro;
         string logoUri;
         string xUrl;
-        bytes32 categoryHash;
+        uint256 categoryMask;
         string tokenInfo;
         uint8 plan;
         bool exists;
@@ -37,13 +40,6 @@ contract QuestFireRegistry {
         bool active;
         uint8 role;
         uint64 joinedAt;
-    }
-
-    struct Subscription {
-        uint8 plan;
-        uint64 startedAt;
-        uint64 expiresAt;
-        bool active;
     }
 
     address public owner;
@@ -60,8 +56,11 @@ contract QuestFireRegistry {
 
     mapping(uint256 => Space) public spaces;
     mapping(uint256 => uint256[]) private _spaceIdsByIdentity;
+    mapping(uint256 => uint256[]) private _managedSpaceIdsByIdentity;
+    mapping(uint256 => mapping(uint256 => uint256)) private _managedSpaceIndexPlusOne;
     mapping(uint256 => mapping(uint256 => SpaceMember)) public spaceMembership;
-    mapping(uint256 => Subscription) public subscriptionsBySpace;
+    mapping(uint256 => uint256[]) private _spaceMemberIds;
+    mapping(uint256 => mapping(uint256 => uint256)) private _spaceMemberIndexPlusOne;
 
     event OwnerTransferred(address indexed previousOwner, address indexed newOwner);
     event EscrowUpdated(address indexed escrow);
@@ -77,7 +76,8 @@ contract QuestFireRegistry {
     event SpaceDeleted(uint256 indexed spaceId);
     event SpaceMemberAdded(uint256 indexed spaceId, uint256 indexed identityId, uint8 role);
     event SpaceMemberRemoved(uint256 indexed spaceId, uint256 indexed identityId);
-    event SubscriptionActivated(uint256 indexed spaceId, uint8 plan, uint64 expiresAt);
+    event SpacePlanActivated(uint256 indexed spaceId, uint8 plan);
+    event SpacePlanDowngraded(uint256 indexed spaceId, uint8 plan);
 
     modifier onlyOwner() {
         require(msg.sender == owner, "NOT_OWNER");
@@ -204,39 +204,46 @@ contract QuestFireRegistry {
         string calldata intro,
         string calldata logoUri,
         string calldata xUrl,
-        bytes32 categoryHash,
+        uint256 categoryMask,
         string calldata tokenInfo,
         uint8 plan
     ) external returns (uint256) {
-        Identity storage identity = identities[creatorIdentityId];
-        _requireIdentityEditable(identity, msg.sender);
-        require(_spaceIdsByIdentity[creatorIdentityId].length < MAX_SPACES_PER_IDENTITY, "SPACE_LIMIT_REACHED");
+        return _createSpace(
+            creatorIdentityId,
+            name,
+            intro,
+            logoUri,
+            xUrl,
+            categoryMask,
+            tokenInfo,
+            plan,
+            msg.sender,
+            false
+        );
+    }
 
-        uint256 spaceId = nextSpaceId++;
-        spaces[spaceId] = Space({
-            id: spaceId,
-            identityId: creatorIdentityId,
-            name: name,
-            intro: intro,
-            logoUri: logoUri,
-            xUrl: xUrl,
-            categoryHash: categoryHash,
-            tokenInfo: tokenInfo,
-            plan: plan,
-            exists: true,
-            deleted: false,
-            createdAt: uint64(block.timestamp),
-            updatedAt: uint64(block.timestamp)
-        });
-        _spaceIdsByIdentity[creatorIdentityId].push(spaceId);
-        spaceMembership[spaceId][creatorIdentityId] = SpaceMember({
-            active: true,
-            role: 0,
-            joinedAt: uint64(block.timestamp)
-        });
-
-        emit SpaceCreated(spaceId, creatorIdentityId);
-        return spaceId;
+    function createSpaceFor(
+        uint256 creatorIdentityId,
+        string calldata name,
+        string calldata intro,
+        string calldata logoUri,
+        string calldata xUrl,
+        uint256 categoryMask,
+        string calldata tokenInfo,
+        uint8 plan
+    ) external onlyRelayerOrAdmin returns (uint256) {
+        return _createSpace(
+            creatorIdentityId,
+            name,
+            intro,
+            logoUri,
+            xUrl,
+            categoryMask,
+            tokenInfo,
+            plan,
+            msg.sender,
+            true
+        );
     }
 
     function updateSpace(
@@ -245,7 +252,7 @@ contract QuestFireRegistry {
         string calldata intro,
         string calldata logoUri,
         string calldata xUrl,
-        bytes32 categoryHash,
+        uint256 categoryMask,
         string calldata tokenInfo
     ) external {
         Space storage space = spaces[spaceId];
@@ -256,7 +263,7 @@ contract QuestFireRegistry {
         space.intro = intro;
         space.logoUri = logoUri;
         space.xUrl = xUrl;
-        space.categoryHash = categoryHash;
+        space.categoryMask = categoryMask;
         space.tokenInfo = tokenInfo;
         space.updatedAt = uint64(block.timestamp);
 
@@ -280,13 +287,15 @@ contract QuestFireRegistry {
         require(_canManageSpace(spaceId, msg.sender), "NOT_AUTHORIZED");
         require(_identityIsActive(identityId), "INVALID_IDENTITY");
 
-        spaceMembership[spaceId][identityId] = SpaceMember({
-            active: true,
-            role: role,
-            joinedAt: uint64(block.timestamp)
-        });
+        _addSpaceMember(spaceId, identityId, role);
+    }
 
-        emit SpaceMemberAdded(spaceId, identityId, role);
+    function addSpaceMemberFor(uint256 spaceId, uint256 identityId, uint8 role) external onlyRelayerOrAdmin {
+        Space storage space = spaces[spaceId];
+        require(space.exists && !space.deleted, "SPACE_NOT_FOUND");
+        require(_identityIsActive(identityId), "INVALID_IDENTITY");
+
+        _addSpaceMember(spaceId, identityId, role);
     }
 
     function removeSpaceMember(uint256 spaceId, uint256 identityId) external {
@@ -295,24 +304,31 @@ contract QuestFireRegistry {
         require(_canManageSpace(spaceId, msg.sender), "NOT_AUTHORIZED");
         require(identityId != space.identityId, "CANNOT_REMOVE_CREATOR");
 
-        delete spaceMembership[spaceId][identityId];
-        emit SpaceMemberRemoved(spaceId, identityId);
+        _removeSpaceMember(spaceId, identityId);
     }
 
-    function activateSubscription(uint256 spaceId, uint8 plan, uint64 expiresAt) external onlyEscrow {
+    function activateSpacePlan(uint256 spaceId, uint8 plan) external onlyEscrow {
         Space storage space = spaces[spaceId];
         require(space.exists && !space.deleted, "SPACE_NOT_FOUND");
+        require(plan == SPACE_PLAN_PRO, "INVALID_PLAN");
+        require(plan > space.plan, "PLAN_NOT_UPGRADABLE");
 
-        subscriptionsBySpace[spaceId] = Subscription({
-            plan: plan,
-            startedAt: uint64(block.timestamp),
-            expiresAt: expiresAt,
-            active: true
-        });
         space.plan = plan;
         space.updatedAt = uint64(block.timestamp);
 
-        emit SubscriptionActivated(spaceId, plan, expiresAt);
+        emit SpacePlanActivated(spaceId, plan);
+    }
+
+    function downgradeSpacePlan(uint256 spaceId, uint8 plan) external onlyEscrow {
+        Space storage space = spaces[spaceId];
+        require(space.exists && !space.deleted, "SPACE_NOT_FOUND");
+        require(plan == SPACE_PLAN_FREE, "INVALID_PLAN");
+        require(space.plan > plan, "PLAN_NOT_DOWNGRADABLE");
+
+        space.plan = plan;
+        space.updatedAt = uint64(block.timestamp);
+
+        emit SpacePlanDowngraded(spaceId, plan);
     }
 
     function isIdentityOwner(uint256 identityId, address wallet) external view returns (bool) {
@@ -344,6 +360,14 @@ contract QuestFireRegistry {
         return _spaceIdsByIdentity[identityId];
     }
 
+    function getManagedSpaceIdsByIdentity(uint256 identityId) external view returns (uint256[] memory) {
+        return _managedSpaceIdsByIdentity[identityId];
+    }
+
+    function getSpaceMemberIds(uint256 spaceId) external view returns (uint256[] memory) {
+        return _spaceMemberIds[spaceId];
+    }
+
     function _createIdentity(
         address wallet,
         string calldata name,
@@ -372,10 +396,112 @@ contract QuestFireRegistry {
         return identityId;
     }
 
+    function _createSpace(
+        uint256 creatorIdentityId,
+        string calldata name,
+        string calldata intro,
+        string calldata logoUri,
+        string calldata xUrl,
+        uint256 categoryMask,
+        string calldata tokenInfo,
+        uint8 plan,
+        address actor,
+        bool allowRelayer
+    ) internal returns (uint256) {
+        Identity storage identity = identities[creatorIdentityId];
+        if (allowRelayer) {
+            _requireIdentityActive(identity);
+        } else {
+            _requireIdentityEditable(identity, actor);
+        }
+        require(plan == SPACE_PLAN_FREE, "SPACE_PLAN_REQUIRES_ESCROW");
+        require(_spaceIdsByIdentity[creatorIdentityId].length < MAX_SPACES_PER_IDENTITY, "SPACE_LIMIT_REACHED");
+
+        uint256 spaceId = nextSpaceId++;
+        spaces[spaceId] = Space({
+            id: spaceId,
+            identityId: creatorIdentityId,
+            name: name,
+            intro: intro,
+            logoUri: logoUri,
+            xUrl: xUrl,
+            categoryMask: categoryMask,
+            tokenInfo: tokenInfo,
+            plan: plan,
+            exists: true,
+            deleted: false,
+            createdAt: uint64(block.timestamp),
+            updatedAt: uint64(block.timestamp)
+        });
+        _spaceIdsByIdentity[creatorIdentityId].push(spaceId);
+        _addSpaceMember(spaceId, creatorIdentityId, SPACE_ROLE_CREATOR);
+
+        emit SpaceCreated(spaceId, creatorIdentityId);
+        return spaceId;
+    }
+
+    function _addSpaceMember(uint256 spaceId, uint256 identityId, uint8 role) internal {
+        SpaceMember storage member = spaceMembership[spaceId][identityId];
+        require(!member.active, "MEMBER_EXISTS");
+
+        spaceMembership[spaceId][identityId] = SpaceMember({
+            active: true,
+            role: role,
+            joinedAt: uint64(block.timestamp)
+        });
+
+        _spaceMemberIds[spaceId].push(identityId);
+        _spaceMemberIndexPlusOne[spaceId][identityId] = _spaceMemberIds[spaceId].length;
+        _managedSpaceIdsByIdentity[identityId].push(spaceId);
+        _managedSpaceIndexPlusOne[identityId][spaceId] = _managedSpaceIdsByIdentity[identityId].length;
+
+        emit SpaceMemberAdded(spaceId, identityId, role);
+    }
+
+    function _removeSpaceMember(uint256 spaceId, uint256 identityId) internal {
+        require(spaceMembership[spaceId][identityId].active, "MEMBER_NOT_FOUND");
+
+        uint256 removeIndex = _spaceMemberIndexPlusOne[spaceId][identityId];
+        require(removeIndex != 0, "MEMBER_NOT_INDEXED");
+
+        uint256 lastIndex = _spaceMemberIds[spaceId].length;
+        if (removeIndex != lastIndex) {
+            uint256 lastIdentityId = _spaceMemberIds[spaceId][lastIndex - 1];
+            _spaceMemberIds[spaceId][removeIndex - 1] = lastIdentityId;
+            _spaceMemberIndexPlusOne[spaceId][lastIdentityId] = removeIndex;
+        }
+
+        _spaceMemberIds[spaceId].pop();
+        delete _spaceMemberIndexPlusOne[spaceId][identityId];
+        delete spaceMembership[spaceId][identityId];
+        _removeManagedSpace(identityId, spaceId);
+
+        emit SpaceMemberRemoved(spaceId, identityId);
+    }
+
+    function _removeManagedSpace(uint256 identityId, uint256 spaceId) internal {
+        uint256 removeIndex = _managedSpaceIndexPlusOne[identityId][spaceId];
+        require(removeIndex != 0, "SPACE_NOT_MANAGED");
+
+        uint256 lastIndex = _managedSpaceIdsByIdentity[identityId].length;
+        if (removeIndex != lastIndex) {
+            uint256 lastSpaceId = _managedSpaceIdsByIdentity[identityId][lastIndex - 1];
+            _managedSpaceIdsByIdentity[identityId][removeIndex - 1] = lastSpaceId;
+            _managedSpaceIndexPlusOne[identityId][lastSpaceId] = removeIndex;
+        }
+
+        _managedSpaceIdsByIdentity[identityId].pop();
+        delete _managedSpaceIndexPlusOne[identityId][spaceId];
+    }
+
     function _requireIdentityEditable(Identity storage identity, address actor) internal view {
+        _requireIdentityActive(identity);
+        require(identity.owner == actor, "NOT_IDENTITY_OWNER");
+    }
+
+    function _requireIdentityActive(Identity storage identity) internal view {
         require(identity.exists && !identity.deleted, "IDENTITY_NOT_FOUND");
         require(!identity.blacklisted && !walletBlacklist[identity.owner], "IDENTITY_BLACKLISTED");
-        require(identity.owner == actor, "NOT_IDENTITY_OWNER");
     }
 
     function _identityIsActive(uint256 identityId) internal view returns (bool) {

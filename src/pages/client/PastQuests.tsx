@@ -10,7 +10,7 @@ export default function PastQuests() {
   const clientAddress = resolveActorAddress(address, DEFAULT_CLIENT_ADDRESS);
 
   const pastQuests = quests.filter(
-    (q) => q.clientAddress === clientAddress && (q.status === 'completed' || q.status === 'terminated')
+    (q) => q.clientAddress === clientAddress && !q.spaceId && (q.status === 'completed' || q.status === 'terminated')
   );
 
   return (

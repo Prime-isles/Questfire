@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Pin, Users, Crown } from 'lucide-react';
+import { Pin, Users } from 'lucide-react';
 import type { Space } from '@/lib/types/platform';
 
 interface SpaceCardProps {
@@ -40,11 +40,17 @@ export default function SpaceCard({ space, isPinned, onPin }: SpaceCardProps) {
               {space.members.length} members
             </span>
             <span className="flex items-center gap-1 flex-wrap">
-              {space.categories.slice(0, 3).map((cat) => (
-                <span key={cat} className="px-1.5 py-0.5 rounded bg-muted text-xs">{cat}</span>
-              ))}
-              {space.categories.length > 3 && (
-                <span className="text-muted-foreground">+{space.categories.length - 3}</span>
+              {space.categories.length > 0 ? (
+                <>
+                  {space.categories.slice(0, 3).map((cat) => (
+                    <span key={cat} className="px-1.5 py-0.5 rounded bg-muted text-xs">{cat}</span>
+                  ))}
+                  {space.categories.length > 3 && (
+                    <span className="text-muted-foreground">+{space.categories.length - 3}</span>
+                  )}
+                </>
+              ) : (
+                <span className="px-1.5 py-0.5 rounded bg-muted text-xs">No categories</span>
               )}
             </span>
           </div>

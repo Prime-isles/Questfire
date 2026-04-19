@@ -12,7 +12,7 @@ const typeIcons = { image: ImageIcon, video: FileText, url: Link2, text: FileTex
 export default function ClientQuestDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { getQuest, submissions, reviewSubmission } = useQuestArena();
+  const { getQuest, getCampaign, submissions, reviewSubmission } = useQuestArena();
   const { address } = useWallet();
   const quest = id ? getQuest(id) : undefined;
   const [processingId, setProcessingId] = useState<string | null>(null);
@@ -23,6 +23,7 @@ export default function ClientQuestDetail() {
   }
 
   const Icon = typeIcons[quest.taskType] ?? FileText;
+  const campaign = quest.campaignId ? getCampaign(quest.campaignId) : undefined;
   const questSubs = submissions.filter((s) => s.questId === quest.id);
   const approvedCount = questSubs.filter((s) => s.status === 'approved').length;
   const pendingCount = questSubs.filter((s) => s.status === 'pending').length;
@@ -60,6 +61,23 @@ export default function ClientQuestDetail() {
             </span>
           </div>
           <p className="text-sm text-muted-foreground font-body mb-4">{quest.description}</p>
+          <div className="flex flex-wrap gap-2 mb-4">
+            {quest.track && (
+              <span className="px-2 py-0.5 rounded bg-sage-light text-sage text-xs font-body">{quest.track}</span>
+            )}
+            <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-xs font-body capitalize">
+              {quest.reviewMethod} review
+            </span>
+            {campaign && (
+              <button
+                type="button"
+                onClick={() => navigate(`/client/campaign/${campaign.id}`)}
+                className="px-2 py-0.5 rounded bg-terracotta-light text-terracotta text-xs font-body"
+              >
+                Campaign: {campaign.name}
+              </button>
+            )}
+          </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="paper-card p-3 text-center">

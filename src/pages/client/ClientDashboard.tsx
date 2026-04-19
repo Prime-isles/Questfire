@@ -1,48 +1,54 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CampLayout from '@/components/CampLayout';
-import QuestCard from '@/components/QuestCard';
-import StatCard from '@/components/StatCard';
 import IdentityCreateModal from '@/components/IdentityCreateModal';
+import QuestCard from '@/components/QuestCard';
+import SpaceCard from '@/components/SpaceCard';
+import StatCard from '@/components/StatCard';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useWallet } from '@/contexts/WalletContext';
+import { useQuestFireIdentity, useQuestFireSpaces } from '@/hooks/use-questfire-registry';
 import { DEFAULT_CLIENT_ADDRESS, resolveActorAddress } from '@/lib/quest-arena';
-import { PlusCircle, BarChart3, CheckCircle, Coins, FileText, Loader2, XCircle, Layers, Clock as ClockIcon, Wallet } from 'lucide-react';
+import { BarChart3, CheckCircle, Clock as ClockIcon, FileText, Layers, Loader2, PlusCircle, Wallet, XCircle } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from '@/components/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 export default function ClientDashboard() {
   const navigate = useNavigate();
   const { quests, submissions, fallbackModeEnabled, reviewSubmission, cancelPendingQuest } = useQuestArena();
   const { address, isConnected, connect, isConnecting } = useWallet();
+  const { identity, createIdentity, isLoading: isIdentityLoading } = useQuestFireIdentity();
+  const { spaces, isLoading: isSpacesLoading } = useQuestFireSpaces(identity?.id);
   const [processingSubmissionId, setProcessingSubmissionId] = useState<string | null>(null);
   const [processingQuestId, setProcessingQuestId] = useState<string | null>(null);
   const [cancelDialogQuestId, setCancelDialogQuestId] = useState<string | null>(null);
   const [showIdentityModal, setShowIdentityModal] = useState(false);
-  const [hasIdentity, setHasIdentity] = useState(false);
-  const [newQuestTarget, setNewQuestTarget] = useState<'identity' | 'space' | null>(null);
+  const [newQuestDialog, setNewQuestDialog] = useState<'where' | 'pickSpace' | null>(null);
+  const [spacesMenuOpen, setSpacesMenuOpen] = useState(false);
 
   const clientAddress = resolveActorAddress(address, DEFAULT_CLIENT_ADDRESS);
-  const clientQuests = quests.filter((q) => q.clientAddress === clientAddress);
+  const clientQuests = quests.filter((quest) => quest.clientAddress === clientAddress && !quest.spaceId);
   const clientQuestIds = new Set(clientQuests.map((quest) => quest.id));
-
-  // Only show active quests on dashboard
-  const activeQuests = clientQuests.filter((q) => q.status === 'active' || q.status === 'draft' || q.status === 'pending_approval' || q.status === 'scheduled');
-  const hasPastQuests = clientQuests.some((q) => q.status === 'completed' || q.status === 'terminated');
-
+  const activeQuests = clientQuests.filter((quest) => (
+    quest.status === 'active' ||
+    quest.status === 'draft' ||
+    quest.status === 'pending_approval' ||
+    quest.status === 'scheduled'
+  ));
+  const hasPastQuests = clientQuests.some((quest) => quest.status === 'completed' || quest.status === 'terminated');
   const fallbackQueue = submissions.filter((submission) => (
     submission.requiresFallbackReview && clientQuestIds.has(submission.questId)
   ));
-
-  const totalSubmissions = clientQuests.reduce((a, q) => a + q.submissionCount, 0);
+  const totalSubmissions = clientQuests.reduce((sum, quest) => sum + quest.submissionCount, 0);
   const avgApproval = clientQuests.length > 0
-    ? Math.round(clientQuests.reduce((a, q) => a + q.approvalRate, 0) / clientQuests.length)
+    ? Math.round(clientQuests.reduce((sum, quest) => sum + quest.approvalRate, 0) / clientQuests.length)
     : 0;
 
   const handleFallbackDecision = async (submissionId: string, decision: 'approved' | 'rejected') => {
@@ -58,26 +64,24 @@ export default function ClientDashboard() {
     setProcessingQuestId(null);
   };
 
-  const isQuestExpiredWithNoSubmissions = (q: typeof clientQuests[0]) => {
-    const endDate = new Date(q.endDate);
+  const isQuestExpiredWithNoSubmissions = (quest: typeof clientQuests[number]) => {
+    const endDate = new Date(quest.endDate);
     const now = new Date();
-    const questSubs = submissions.filter((s) => s.questId === q.id);
-    return endDate <= now && questSubs.length === 0 && q.status !== 'terminated' && q.status !== 'draft';
+    const questSubs = submissions.filter((submission) => submission.questId === quest.id);
+    return endDate <= now && questSubs.length === 0 && quest.status !== 'terminated' && quest.status !== 'draft';
   };
 
   const handleNewQuest = () => {
-    if (!hasIdentity) {
+    if (!identity) {
       setShowIdentityModal(true);
       return;
     }
-    setNewQuestTarget(null);
-    // Show quest target choice
-    setNewQuestTarget('identity');
+
+    setNewQuestDialog('where');
   };
 
-  const cancelDialogQuest = cancelDialogQuestId ? clientQuests.find((q) => q.id === cancelDialogQuestId) : null;
+  const cancelDialogQuest = cancelDialogQuestId ? clientQuests.find((quest) => quest.id === cancelDialogQuestId) : null;
 
-  // Require wallet connection
   if (!isConnected) {
     return (
       <CampLayout title="Client Dashboard">
@@ -97,7 +101,7 @@ export default function ClientDashboard() {
   return (
     <CampLayout title="Client Dashboard">
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 mb-6 sm:mb-8">
-        <StatCard label="Active Quests" value={activeQuests.filter(q => q.status === 'active').length} icon={<FileText className="w-5 h-5" />} accent="sage" />
+        <StatCard label="Active Quests" value={activeQuests.filter((quest) => quest.status === 'active').length} icon={<FileText className="w-5 h-5" />} accent="sage" />
         <StatCard label="Submissions" value={totalSubmissions} icon={<BarChart3 className="w-5 h-5" />} accent="terracotta" />
         <StatCard label="Approval Rate" value={`${avgApproval}%`} icon={<CheckCircle className="w-5 h-5" />} accent="pink" />
       </div>
@@ -105,12 +109,46 @@ export default function ClientDashboard() {
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <h2 className="text-lg sm:text-xl font-heading font-bold text-foreground">Your Quests</h2>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => navigate('/client/space/create')}
-            className="btn-camp text-xs sm:text-sm py-2 px-3 sm:px-4 opacity-80"
-          >
-            <Layers className="w-4 h-4 mr-1" /> Spaces
-          </button>
+          <Popover open={spacesMenuOpen} onOpenChange={setSpacesMenuOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                disabled={!identity}
+                className="btn-camp text-xs sm:text-sm py-2 px-3 sm:px-4 opacity-80 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Layers className="w-4 h-4 mr-1" /> Spaces
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-80 p-0">
+              <div className="border-b border-border px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => { setSpacesMenuOpen(false); navigate('/client/space/create'); }}
+                  className="w-full text-left rounded-md px-2 py-2 text-sm font-heading font-semibold text-foreground hover:bg-muted transition-colors"
+                >
+                  + New space
+                </button>
+              </div>
+              <div className="max-h-64 overflow-y-auto p-2">
+                {isSpacesLoading ? (
+                  <p className="text-xs text-muted-foreground font-body px-2 py-3 text-center">Loading…</p>
+                ) : spaces.length === 0 ? (
+                  <p className="text-xs text-muted-foreground font-body px-2 py-3">No spaces yet. Create one above.</p>
+                ) : (
+                  spaces.map((space) => (
+                    <button
+                      key={space.id}
+                      type="button"
+                      onClick={() => { setSpacesMenuOpen(false); navigate(`/client/space/${space.id}`); }}
+                      className="w-full text-left rounded-md px-2 py-2 text-sm font-body text-foreground hover:bg-muted transition-colors truncate"
+                    >
+                      {space.name}
+                    </button>
+                  ))
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
           {hasPastQuests && (
             <button
               onClick={() => navigate('/client/past-quests')}
@@ -125,24 +163,23 @@ export default function ClientDashboard() {
         </div>
       </div>
 
-      {/* Scrollable quest list */}
       <div className="max-h-[500px] overflow-y-auto pr-1 space-y-1">
         <div className="grid md:grid-cols-2 gap-4">
-          {activeQuests.map((q) => {
-            const questSubs = submissions.filter((s) => s.questId === q.id);
-            const showCancel = q.status === 'pending_approval' || isQuestExpiredWithNoSubmissions(q);
+          {activeQuests.map((quest) => {
+            const questSubs = submissions.filter((submission) => submission.questId === quest.id);
+            const showCancel = quest.status === 'pending_approval' || isQuestExpiredWithNoSubmissions(quest);
 
             return (
-              <div key={q.id} className="space-y-3">
+              <div key={quest.id} className="space-y-3">
                 <QuestCard
-                  quest={q}
+                  quest={quest}
                   linkBase="/client/quest"
-                  linkTo={q.status === 'draft' ? `/client/fund?questId=${q.id}` : undefined}
-                  extraActions={
+                  linkTo={quest.status === 'draft' ? `/client/fund?questId=${quest.id}` : undefined}
+                  extraActions={(
                     <>
-                      {q.status === 'draft' && (
+                      {quest.status === 'draft' && (
                         <button
-                          onClick={(e) => { e.stopPropagation(); navigate(`/client/create?questId=${q.id}`); }}
+                          onClick={(event) => { event.stopPropagation(); navigate(`/client/create?questId=${quest.id}`); }}
                           className="btn-camp text-xs py-1.5 px-3"
                         >
                           Edit Draft
@@ -150,24 +187,23 @@ export default function ClientDashboard() {
                       )}
                       {showCancel && (
                         <button
-                          onClick={(e) => { e.stopPropagation(); setCancelDialogQuestId(q.id); }}
-                          disabled={processingQuestId === q.id}
+                          onClick={(event) => { event.stopPropagation(); setCancelDialogQuestId(quest.id); }}
+                          disabled={processingQuestId === quest.id}
                           className="btn-terracotta text-xs py-1.5 px-3"
                         >
-                          {processingQuestId === q.id ? <Loader2 className="w-4 h-4 animate-spin" /> : (isQuestExpiredWithNoSubmissions(q) ? 'Withdraw & Cancel' : 'Cancel')}
+                          {processingQuestId === quest.id ? <Loader2 className="w-4 h-4 animate-spin" /> : (isQuestExpiredWithNoSubmissions(quest) ? 'Withdraw & Cancel' : 'Cancel')}
                         </button>
                       )}
-                      {/* Per-quest submission stats */}
-                      {q.status !== 'draft' && (
+                      {quest.status !== 'draft' && (
                         <div className="flex gap-3 text-xs font-body text-muted-foreground ml-auto">
                           <span>{questSubs.length} total</span>
-                          <span className="text-sage">{questSubs.filter(s => s.status === 'approved').length} approved</span>
-                          <span className="text-wood">{questSubs.filter(s => s.status === 'pending').length} pending</span>
-                          <span className="text-terracotta">{questSubs.filter(s => s.status === 'rejected').length} failed</span>
+                          <span className="text-sage">{questSubs.filter((submission) => submission.status === 'approved').length} approved</span>
+                          <span className="text-wood">{questSubs.filter((submission) => submission.status === 'pending').length} pending</span>
+                          <span className="text-terracotta">{questSubs.filter((submission) => submission.status === 'rejected').length} failed</span>
                         </div>
                       )}
                     </>
-                  }
+                  )}
                 />
               </div>
             );
@@ -180,6 +216,48 @@ export default function ClientDashboard() {
           <p className="text-muted-foreground font-body">No active quests. Create your first quest to get started!</p>
         </div>
       )}
+
+      <div className="mt-8 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <h2 className="text-lg sm:text-xl font-heading font-bold text-foreground">Your spaces</h2>
+            {!identity && (
+              <p className="text-sm text-muted-foreground font-body">Create an identity to use spaces.</p>
+            )}
+          </div>
+          <button
+            onClick={() => navigate('/client/space/create')}
+            disabled={!identity}
+            className="btn-camp text-xs sm:text-sm py-2 px-3 sm:px-4 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Layers className="w-4 h-4 mr-1 sm:mr-2" /> New Space
+          </button>
+        </div>
+
+        {isIdentityLoading || isSpacesLoading ? (
+          <div className="paper-card p-8 text-center text-muted-foreground font-body">
+            <Loader2 className="w-5 h-5 animate-spin mx-auto mb-3" />
+            Loading registry data...
+          </div>
+        ) : !identity ? (
+          <div className="paper-card p-8 text-center space-y-3">
+            <p className="text-muted-foreground font-body">No Arc identity exists for this wallet yet.</p>
+            <button onClick={() => setShowIdentityModal(true)} className="btn-camp text-sm py-2 px-4">
+              Create Identity
+            </button>
+          </div>
+        ) : spaces.length === 0 ? (
+          <div className="paper-card p-8 text-center">
+            <p className="text-muted-foreground font-body">No spaces yet.</p>
+          </div>
+        ) : (
+          <div className="grid md:grid-cols-2 gap-4">
+            {spaces.map((space) => (
+              <SpaceCard key={space.id} space={space} />
+            ))}
+          </div>
+        )}
+      </div>
 
       {fallbackModeEnabled && fallbackQueue.length > 0 && (
         <div className="wood-card p-4 sm:p-5 mt-6 space-y-4">
@@ -197,7 +275,7 @@ export default function ClientDashboard() {
                   <div className="min-w-0">
                     <p className="font-heading font-semibold text-foreground truncate">{submission.questTitle}</p>
                     <p className="text-xs text-muted-foreground font-body truncate">
-                      {submission.participantAddress} · {new Date(submission.submittedAt).toLocaleDateString()}
+                      {submission.participantAddress} - {new Date(submission.submittedAt).toLocaleDateString()}
                     </p>
                   </div>
                   <span className="text-sm font-heading font-semibold text-terracotta flex-shrink-0">{submission.reward} {submission.rewardTokenSymbol}</span>
@@ -224,16 +302,14 @@ export default function ClientDashboard() {
         </div>
       )}
 
-      {/* Cancel Confirmation Dialog */}
       <Dialog open={!!cancelDialogQuestId} onOpenChange={(open) => { if (!open) setCancelDialogQuestId(null); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="font-heading">Cancel Quest?</DialogTitle>
             <DialogDescription className="font-body">
               {cancelDialogQuest && isQuestExpiredWithNoSubmissions(cancelDialogQuest)
-                ? `"${cancelDialogQuest?.title}" has expired with no submissions. Cancelling will withdraw your remaining budget.`
-                : `Are you sure you want to cancel "${cancelDialogQuest?.title}"? This action cannot be undone.`
-              }
+                ? `"${cancelDialogQuest.title}" has expired with no submissions. Cancelling will withdraw your remaining budget.`
+                : `Are you sure you want to cancel "${cancelDialogQuest?.title}"? This action cannot be undone.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0">
@@ -250,43 +326,85 @@ export default function ClientDashboard() {
         </DialogContent>
       </Dialog>
 
-      {/* Identity Creation Modal */}
       <IdentityCreateModal
         open={showIdentityModal}
         onClose={() => setShowIdentityModal(false)}
-        onSubmit={() => {
-          setHasIdentity(true);
+        onSubmit={async (data) => {
+          await createIdentity(data);
           setShowIdentityModal(false);
           navigate('/client/create');
         }}
-        onSkip={() => {
-          setShowIdentityModal(false);
-        }}
+        onSkip={() => setShowIdentityModal(false)}
       />
 
-      {/* New Quest Target Dialog */}
-      <Dialog open={newQuestTarget === 'identity'} onOpenChange={(o) => { if (!o) setNewQuestTarget(null); }}>
+      <Dialog open={newQuestDialog !== null} onOpenChange={(open) => { if (!open) setNewQuestDialog(null); }}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="font-heading">Create Quest</DialogTitle>
-            <DialogDescription className="font-body">Where should this quest live?</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <button
-              onClick={() => { setNewQuestTarget(null); navigate('/client/create'); }}
-              className="paper-card p-4 w-full text-left hover:shadow-md transition-all"
-            >
-              <p className="font-heading font-semibold text-foreground">My Identity</p>
-              <p className="text-xs text-muted-foreground font-body">Quest appears on your personal dashboard.</p>
-            </button>
-            <button
-              onClick={() => { setNewQuestTarget(null); navigate('/client/space/create'); }}
-              className="paper-card p-4 w-full text-left hover:shadow-md transition-all"
-            >
-              <p className="font-heading font-semibold text-foreground">A Space</p>
-              <p className="text-xs text-muted-foreground font-body">Quest lives under an organization space.</p>
-            </button>
-          </div>
+          {newQuestDialog === 'where' && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="font-heading">Create Quest</DialogTitle>
+                <DialogDescription className="font-body">Where should this quest live?</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => { setNewQuestDialog(null); navigate('/client/create'); }}
+                  className="paper-card p-4 w-full text-left hover:shadow-md transition-all"
+                >
+                  <p className="font-heading font-semibold text-foreground">My identity</p>
+                  <p className="text-xs text-muted-foreground font-body">Personal quests on your dashboard.</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewQuestDialog('pickSpace')}
+                  className="paper-card p-4 w-full text-left hover:shadow-md transition-all"
+                >
+                  <p className="font-heading font-semibold text-foreground">A space</p>
+                  <p className="text-xs text-muted-foreground font-body">Under a space you belong to.</p>
+                </button>
+              </div>
+            </>
+          )}
+          {newQuestDialog === 'pickSpace' && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="font-heading">Choose a space</DialogTitle>
+                <DialogDescription className="font-body">Pick where this quest should appear.</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-2 max-h-72 overflow-y-auto">
+                <button
+                  type="button"
+                  onClick={() => { setNewQuestDialog(null); navigate('/client/space/create'); }}
+                  className="w-full text-left rounded-lg border-2 border-dashed border-sage/50 px-3 py-2.5 text-sm font-heading font-semibold text-foreground hover:bg-sage-light/30 transition-colors"
+                >
+                  + Create new space
+                </button>
+                {isSpacesLoading ? (
+                  <p className="text-xs text-muted-foreground font-body py-4 text-center">Loading spaces…</p>
+                ) : spaces.length === 0 ? (
+                  <p className="text-xs text-muted-foreground font-body py-2">You are not in any spaces yet. Create one above.</p>
+                ) : (
+                  spaces.map((space) => (
+                    <button
+                      key={space.id}
+                      type="button"
+                      onClick={() => { setNewQuestDialog(null); navigate(`/client/create?spaceId=${space.id}`); }}
+                      className="paper-card p-3 w-full text-left hover:shadow-md transition-all"
+                    >
+                      <p className="font-heading font-semibold text-foreground truncate">{space.name}</p>
+                    </button>
+                  ))
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewQuestDialog('where')}
+                className="btn-camp w-full text-sm mt-2 opacity-90"
+              >
+                Back
+              </button>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </CampLayout>

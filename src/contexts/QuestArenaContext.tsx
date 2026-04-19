@@ -1,9 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createInitialQuestArenaState, stripHybridRuntimeState, stripLegacyDemoData } from '@/data/seedData';
 import {
+  assertCampaignFundingWindow,
+  assertQuestFundingWindow,
   buildAdminStats,
   deriveQuestMetrics,
   hydrateQuests,
+  type CampaignDraftInput,
   type ReviewActorType,
   type AdminStats,
   type Quest,
@@ -13,19 +16,27 @@ import {
   type Submission,
   type SubmissionInput,
 } from '@/lib/quest-arena';
+import type { Campaign } from '@/lib/types/platform';
 import { appEnv } from '@/lib/env';
 import { createQuestArenaRuntime } from '@/lib/protocol/runtime';
-import type { ClaimSubmissionOptions } from '@/lib/protocol/types';
+import type { ClaimSubmissionOptions, FundingProgressReporter } from '@/lib/protocol/types';
 
 interface QuestArenaContextType {
   quests: Quest[];
   submissions: Submission[];
   adminStats: AdminStats;
+  campaigns: Campaign[];
   pendingFundingQuestId: string | null;
+  pendingFundingCampaignId: string | null;
   fallbackModeEnabled: boolean;
   createQuestDraft: (input: QuestDraftInput, clientAddress: string) => Quest;
   updateQuestDraft: (questId: string, input: QuestDraftInput, clientAddress: string) => Quest;
+  createCampaignDraft: (input: CampaignDraftInput) => Campaign;
+  updateCampaignDraft: (campaignId: string, input: CampaignDraftInput) => Campaign;
   fundQuest: (questId: string) => Promise<void>;
+  fundCampaign: (campaignId: string) => Promise<void>;
+  bridgeFundQuest: (questId: string, sourceChainId: number, onProgress?: FundingProgressReporter) => Promise<void>;
+  bridgeFundCampaign: (campaignId: string, sourceChainId: number, onProgress?: FundingProgressReporter) => Promise<void>;
   cancelPendingQuest: (questId: string) => Promise<void>;
   submitSubmission: (input: SubmissionInput) => Promise<Submission>;
   reviewSubmission: (
@@ -39,7 +50,9 @@ interface QuestArenaContextType {
   claimSubmissionReward: (submissionId: string, options?: Partial<ClaimSubmissionOptions>) => Promise<void>;
   setFallbackModeEnabled: (enabled: boolean) => void;
   getQuest: (questId: string) => Quest | undefined;
+  getCampaign: (campaignId: string) => Campaign | undefined;
   getFundingTotal: (quest: Quest) => number;
+  getCampaignFundingTotal: (campaign: Campaign) => number;
 }
 
 const STORAGE_KEY = 'questfire.quest-arena.state';
@@ -71,8 +84,10 @@ function loadInitialState(): QuestArenaState {
     const parsed = JSON.parse(raw) as QuestArenaState;
     const nextState = stripLegacyDemoData({
       quests: hydrateQuests(parsed.quests, parsed.submissions),
+      campaigns: parsed.campaigns ?? [],
       submissions: parsed.submissions,
       pendingFundingQuestId: parsed.pendingFundingQuestId ?? null,
+      pendingFundingCampaignId: parsed.pendingFundingCampaignId ?? null,
       fallbackModeEnabled: parsed.fallbackModeEnabled ?? false,
     });
 
@@ -180,9 +195,11 @@ export function QuestArenaProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<QuestArenaContextType>(() => ({
     quests: state.quests,
+    campaigns: state.campaigns,
     submissions: state.submissions,
     adminStats,
     pendingFundingQuestId: state.pendingFundingQuestId,
+    pendingFundingCampaignId: state.pendingFundingCampaignId,
     fallbackModeEnabled: state.fallbackModeEnabled,
     createQuestDraft: (input, clientAddress) => {
       const quest = runtime.createQuestDraft(input, clientAddress, new Date().toISOString());
@@ -194,6 +211,17 @@ export function QuestArenaProvider({ children }: { children: ReactNode }) {
       }));
 
       return quest;
+    },
+    createCampaignDraft: (input) => {
+      const campaign = runtime.createCampaignDraft(input, new Date().toISOString());
+
+      setState((current) => ({
+        ...current,
+        campaigns: [...current.campaigns, campaign],
+        pendingFundingCampaignId: campaign.id,
+      }));
+
+      return campaign;
     },
     updateQuestDraft: (questId, input, clientAddress) => {
       const existingQuest = state.quests.find((quest) => quest.id === questId);
@@ -211,11 +239,28 @@ export function QuestArenaProvider({ children }: { children: ReactNode }) {
 
       return quest;
     },
+    updateCampaignDraft: (campaignId, input) => {
+      const existingCampaign = state.campaigns.find((campaign) => campaign.id === campaignId);
+      if (!existingCampaign) {
+        throw new Error('Campaign not found');
+      }
+
+      const campaign = runtime.updateCampaignDraft(existingCampaign, input, new Date().toISOString());
+
+      setState((current) => ({
+        ...current,
+        campaigns: current.campaigns.map((item) => (item.id === campaignId ? campaign : item)),
+        pendingFundingCampaignId: current.pendingFundingCampaignId === campaignId ? campaignId : current.pendingFundingCampaignId,
+      }));
+
+      return campaign;
+    },
     fundQuest: async (questId) => {
       const fundedAt = new Date().toISOString();
       const nextStatus = runtime.mode === 'hybrid' ? 'pending_approval' : 'active';
       const targetQuest = state.quests.find((quest) => quest.id === questId);
       if (targetQuest) {
+        assertQuestFundingWindow(targetQuest, fundedAt);
         await runtime.fundQuest({
           ...targetQuest,
           fundedAt,
@@ -243,6 +288,92 @@ export function QuestArenaProvider({ children }: { children: ReactNode }) {
           pendingFundingQuestId: current.pendingFundingQuestId === questId ? null : current.pendingFundingQuestId,
         };
       });
+    },
+    fundCampaign: async (campaignId) => {
+      const fundedAt = new Date().toISOString();
+      const targetCampaign = state.campaigns.find((campaign) => campaign.id === campaignId);
+      if (targetCampaign) {
+        assertCampaignFundingWindow(targetCampaign, fundedAt);
+        await runtime.fundCampaign({
+          ...targetCampaign,
+          fundedAt,
+          status: 'active',
+        });
+      }
+
+      setState((current) => ({
+        ...current,
+        campaigns: current.campaigns.map((campaign) => (
+          campaign.id === campaignId
+            ? {
+                ...campaign,
+                fundedAt,
+                status: 'active',
+              }
+            : campaign
+        )),
+        pendingFundingCampaignId: current.pendingFundingCampaignId === campaignId ? null : current.pendingFundingCampaignId,
+      }));
+    },
+    bridgeFundQuest: async (questId, sourceChainId, onProgress) => {
+      const fundedAt = new Date().toISOString();
+      const nextStatus = runtime.mode === 'hybrid' ? 'pending_approval' : 'active';
+      const targetQuest = state.quests.find((quest) => quest.id === questId);
+      if (targetQuest) {
+        assertQuestFundingWindow(targetQuest, fundedAt);
+        await runtime.bridgeFundQuest({
+          ...targetQuest,
+          fundedAt,
+          status: nextStatus,
+        }, sourceChainId, onProgress);
+      }
+
+      setState((current) => {
+        const quests = current.quests.map((quest) => (
+          quest.id === questId
+            ? deriveQuestMetrics(
+                {
+                  ...quest,
+                  status: nextStatus,
+                  fundedAt,
+                },
+                current.submissions,
+              )
+            : quest
+        ));
+
+        return {
+          ...current,
+          quests,
+          pendingFundingQuestId: current.pendingFundingQuestId === questId ? null : current.pendingFundingQuestId,
+        };
+      });
+    },
+    bridgeFundCampaign: async (campaignId, sourceChainId, onProgress) => {
+      const fundedAt = new Date().toISOString();
+      const targetCampaign = state.campaigns.find((campaign) => campaign.id === campaignId);
+      if (targetCampaign) {
+        assertCampaignFundingWindow(targetCampaign, fundedAt);
+        await runtime.bridgeFundCampaign({
+          ...targetCampaign,
+          fundedAt,
+          status: 'active',
+        }, sourceChainId, onProgress);
+      }
+
+      setState((current) => ({
+        ...current,
+        campaigns: current.campaigns.map((campaign) => (
+          campaign.id === campaignId
+            ? {
+                ...campaign,
+                fundedAt,
+                status: 'active',
+              }
+            : campaign
+        )),
+        pendingFundingCampaignId: current.pendingFundingCampaignId === campaignId ? null : current.pendingFundingCampaignId,
+      }));
     },
     cancelPendingQuest: async (questId) => {
       const quest = state.quests.find((item) => item.id === questId);
@@ -350,7 +481,9 @@ export function QuestArenaProvider({ children }: { children: ReactNode }) {
       }));
     },
     getQuest: (questId) => state.quests.find((quest) => quest.id === questId),
+    getCampaign: (campaignId) => state.campaigns.find((campaign) => campaign.id === campaignId),
     getFundingTotal: (quest) => runtime.quoteFunding(quest).totalAmount,
+    getCampaignFundingTotal: (campaign) => runtime.quoteCampaignFunding(campaign).totalAmount,
   }), [adminStats, runtime, state]);
 
   return (

@@ -1,9 +1,15 @@
+import { useState } from 'react';
 import CampLayout from '@/components/CampLayout';
 import StatCard from '@/components/StatCard';
 import { useQuestArena } from '@/contexts/QuestArenaContext';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, CheckCircle, Coins, FileText, AlertTriangle, Shield, XCircle, Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import {
+  useAdminDowngradeQuestFireSpacePlan,
+  useQuestFireRefundAppeals,
+  useResolveQuestFireRefundAppeal,
+} from '@/hooks/use-questfire-registry';
+import { BarChart3, CheckCircle, Coins, FileText, AlertTriangle, Shield, XCircle, Loader2, RotateCcw } from 'lucide-react';
+import { useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -16,7 +22,11 @@ import {
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const { adminStats, submissions, quests, fallbackModeEnabled, setFallbackModeEnabled, cancelPendingQuest } = useQuestArena();
+  const { appeals } = useQuestFireRefundAppeals();
+  const resolveAppealMutation = useResolveQuestFireRefundAppeal();
+  const downgradeSpaceMutation = useAdminDowngradeQuestFireSpacePlan();
   const pendingSubs = submissions.filter((s) => s.requiresFallbackReview);
+  const pendingAppeals = useMemo(() => appeals.filter((appeal) => appeal.status === 'pending'), [appeals]);
   const [killQuestId, setKillQuestId] = useState<string | null>(null);
   const [processingKill, setProcessingKill] = useState(false);
 
@@ -33,7 +43,6 @@ export default function AdminDashboard() {
   return (
     <CampLayout title="Admin Dashboard">
       <div className="space-y-4 sm:space-y-6">
-        {/* Whitelist notice */}
         <div className="paper-card p-3 sm:p-4 flex items-center gap-3 border-2 border-sage/30">
           <Shield className="w-5 h-5 text-sage flex-shrink-0" />
           <div>
@@ -46,7 +55,7 @@ export default function AdminDashboard() {
           <StatCard label="Total Quests" value={adminStats.totalQuests} icon={<FileText className="w-5 h-5" />} accent="sage" />
           <StatCard label="Submissions" value={adminStats.totalSubmissions} icon={<BarChart3 className="w-5 h-5" />} accent="terracotta" />
           <StatCard label="Approval Rate" value={`${adminStats.approvalRate}%`} icon={<CheckCircle className="w-5 h-5" />} accent="pink" />
-          <StatCard label="Total Paid" value={`$${adminStats.totalPaidOut.toLocaleString()}`} icon={<Coins className="w-5 h-5" />} accent="wood" />
+          <StatCard label="Pending Appeals" value={pendingAppeals.length} icon={<Coins className="w-5 h-5" />} accent="wood" />
         </div>
 
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -68,7 +77,70 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        {/* All Quests — Admin can kill */}
+        <div>
+          <h2 className="text-lg font-heading font-bold text-foreground mb-3">Space Plan Appeals</h2>
+          <div className="space-y-2">
+            {appeals.length === 0 && (
+              <div className="paper-card p-8 text-center">
+                <p className="text-muted-foreground font-body">No refund appeals have been submitted.</p>
+              </div>
+            )}
+
+            {appeals.map((appeal) => (
+              <div key={appeal.appealId} className="paper-card p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <p className="font-heading font-semibold text-foreground">Space #{appeal.spaceId}</p>
+                    <p className="text-xs text-muted-foreground font-body">
+                      Appeal #{appeal.appealId} · {appeal.requesterWallet.slice(0, 8)}... → {appeal.refundRecipient.slice(0, 8)}...
+                    </p>
+                  </div>
+                  <span className={`text-xs font-heading font-semibold px-2 py-1 rounded-md ${
+                    appeal.status === 'pending'
+                      ? 'bg-wood-light text-foreground'
+                      : appeal.status === 'refunded'
+                        ? 'bg-sage-light text-sage'
+                        : 'bg-muted text-muted-foreground'
+                  }`}>
+                    {appeal.status}
+                  </span>
+                </div>
+                <p className="text-sm font-body text-muted-foreground">{appeal.reason}</p>
+                <div className="flex flex-wrap gap-2">
+                  {appeal.status === 'pending' ? (
+                    <>
+                      <button
+                        onClick={() => resolveAppealMutation.mutate({ appealId: appeal.appealId, action: 'approve' })}
+                        disabled={resolveAppealMutation.isPending}
+                        className="btn-terracotta text-sm py-2 px-4"
+                      >
+                        {resolveAppealMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+                        Approve Refund
+                      </button>
+                      <button
+                        onClick={() => resolveAppealMutation.mutate({ appealId: appeal.appealId, action: 'reject' })}
+                        disabled={resolveAppealMutation.isPending}
+                        className="btn-camp text-sm py-2 px-4"
+                      >
+                        Reject Appeal
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => downgradeSpaceMutation.mutate(appeal.spaceId)}
+                      disabled={downgradeSpaceMutation.isPending}
+                      className="btn-camp text-sm py-2 px-4"
+                    >
+                      {downgradeSpaceMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RotateCcw className="w-4 h-4 mr-2" />}
+                      Force Downgrade to Free
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
         <div>
           <h2 className="text-lg font-heading font-bold text-foreground mb-3">All Quests</h2>
           <div className="space-y-2 max-h-[500px] overflow-y-auto">
@@ -104,7 +176,6 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {/* Kill Quest Dialog */}
       <Dialog open={!!killQuestId} onOpenChange={(o) => { if (!o) setKillQuestId(null); }}>
         <DialogContent>
           <DialogHeader>

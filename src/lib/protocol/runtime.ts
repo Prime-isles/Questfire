@@ -1,14 +1,17 @@
 import { appEnv, isHybridRuntimeConfigured, type QuestArenaRuntimeMode } from '../env.js';
 import {
   applySubmissionDecision,
+  createCampaignFromDraft,
   createQuestFromDraft,
   createSubmissionId,
   createSubmissionRecord,
   hydrateQuests,
   normalizeSubmissionEvidence,
+  type CampaignDraftInput,
   type Quest,
   type QuestDraftInput,
   type Submission,
+  updateCampaignDraftFromInput,
   updateQuestDraftFromInput,
 } from '../quest-arena.js';
 import {
@@ -22,9 +25,11 @@ import {
 import type {
   CampaignFundingQuote,
   ClaimSubmissionOptions,
+  FundingProgressReporter,
   QuestArenaRuntimeAdapter,
   VerificationRequest,
 } from './types.js';
+import type { Campaign } from '../types/platform.js';
 import { submitManualDecisionToOrchestrator } from './orchestrator.js';
 
 function buildSubmissionFromDecision(
@@ -73,11 +78,29 @@ export function createQuestArenaRuntime(mode: QuestArenaRuntimeMode = appEnv.run
     updateQuestDraft(existingQuest: Quest, input: QuestDraftInput, clientAddress: string, nowIso: string) {
       return updateQuestDraftFromInput(existingQuest, input, clientAddress, nowIso);
     },
+    createCampaignDraft(input: CampaignDraftInput, nowIso: string) {
+      return createCampaignFromDraft(input, nowIso);
+    },
+    updateCampaignDraft(existingCampaign: Campaign, input: CampaignDraftInput, nowIso: string) {
+      return updateCampaignDraftFromInput(existingCampaign, input, nowIso);
+    },
     quoteFunding(quest: Quest): CampaignFundingQuote {
       return arc.quoteFunding(quest);
     },
+    quoteCampaignFunding(campaign: Campaign) {
+      return arc.quoteCampaignFunding(campaign);
+    },
     async fundQuest(quest: Quest) {
       return arc.fundQuest(quest);
+    },
+    async fundCampaign(campaign: Campaign) {
+      return arc.fundCampaign(campaign);
+    },
+    async bridgeFundQuest(quest: Quest, sourceChainId: number, onProgress?: FundingProgressReporter) {
+      return arc.bridgeFundQuest(quest, sourceChainId, onProgress);
+    },
+    async bridgeFundCampaign(campaign: Campaign, sourceChainId: number, onProgress?: FundingProgressReporter) {
+      return arc.bridgeFundCampaign(campaign, sourceChainId, onProgress);
     },
     async cancelPendingQuest(quest: Quest) {
       return arc.cancelPendingQuest(quest);

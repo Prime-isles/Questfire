@@ -7,14 +7,17 @@ import {
   buildQuestVerificationSpec,
   type CancelQuestPayload,
   type ClaimAuthorizationPayload,
+  type CompletePaymentIntentPayload,
   type ManualDecisionPayload,
   type PublishQuestPayload,
   type RegisterQuestPayload,
+  type SettleFundingIntentPayload,
   type SubmitVerificationPayload,
 } from '../../src/lib/protocol/orchestrator.js';
 import { buildSubmissionIntentTypedData } from '../../src/lib/protocol/submission-intent.js';
-import { toQuestId, toSubmissionId } from '../../src/lib/protocol/arc-escrow.js';
+import { toCampaignId, toQuestId, toSubmissionId } from '../../src/lib/protocol/arc-escrow.js';
 import { normalizeTaskType, parseSubmissionEvidencePayload, type Quest } from '../../src/lib/quest-arena.js';
+import type { Campaign } from '../../src/lib/types/platform.js';
 import {
   findJobBySubmissionId,
   findPaymentIntentById,
@@ -33,6 +36,7 @@ import type { FundingIntentRecord, PayoutIntentRecord } from '../lib/intent-stor
 const questActivationInFlight = new Set<string>();
 const QUEST_APPROVAL_GRACE_PERIOD_MS = 15_000;
 const REQUEST_DRIVEN_RECONCILE_LIMIT = 20;
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 async function loadGenLayerRuntime() {
   const [
@@ -789,6 +793,8 @@ async function handleCreateFundingIntent(request: IncomingMessage, response: Ser
     tokenOut: `0x${string}`;
     amountIn: string;
     minAmountOut: string;
+    quest?: Quest;
+    campaign?: Campaign;
   }>(request);
 
   const now = new Date().toISOString();
@@ -810,12 +816,117 @@ async function handleCreateFundingIntent(request: IncomingMessage, response: Ser
     routeKind: route.routeKind,
     routeSummary: route.routeSummary,
     status: 'quoted',
+    questSnapshot: payload.quest,
+    campaignSnapshot: payload.campaign,
     createdAt: now,
     updatedAt: now,
   };
 
   await upsertPaymentIntent(intent);
   respondJson(response, 200, intent);
+}
+
+async function reconcileFundingIntentRecord(intent: FundingIntentRecord) {
+  if (intent.intentType !== 'funding') {
+    throw new Error(`Funding intent not found for ${intent.id}`);
+  }
+
+  if (intent.status === 'completed') {
+    return intent;
+  }
+
+  if (intent.status === 'cancelled') {
+    throw new Error('Cancelled funding intents cannot be reconciled.');
+  }
+
+  const arcDeployment = readArcDeployment();
+  if (!arcDeployment) {
+    throw new Error('Arc escrow deployment not found. Run pnpm arc:deploy:escrow first.');
+  }
+  if (!arcDeployment.fundingRouterAddress || arcDeployment.fundingRouterAddress.toLowerCase() === ZERO_ADDRESS) {
+    throw new Error('Arc funding router deployment not found. Run pnpm arc:deploy:escrow and set VITE_ARC_FUNDING_ROUTER_ADDRESS.');
+  }
+
+  const { executeCampaignFundingIntentOnArc, executeQuestFundingIntentOnArc } = await loadArcRuntime();
+  const amountOut = intent.amountOut ?? intent.minAmountOut;
+
+  let orchestratorTxHash: `0x${string}`;
+  if (intent.targetType === 'quest') {
+    const quest = intent.questSnapshot;
+    if (!quest) {
+      throw new Error('Funding intent is missing its quest snapshot, so the escrow balance cannot be deterministically assigned.');
+    }
+    if (quest.id !== intent.targetId) {
+      throw new Error('Funding intent target quest does not match its stored snapshot.');
+    }
+    if (String(quest.ownerIdentityId) !== String(intent.requesterIdentityId)) {
+      throw new Error('Funding intent requester does not own the stored quest snapshot.');
+    }
+
+    orchestratorTxHash = await executeQuestFundingIntentOnArc({
+      fundingRouterAddress: arcDeployment.fundingRouterAddress as Address,
+      intentId: intent.id,
+      questId: toQuestId(quest.id),
+      ownerIdentityId: BigInt(quest.ownerIdentityId),
+      spaceId: quest.spaceId ? BigInt(quest.spaceId) : 0n,
+      campaignId: toCampaignId(quest.campaignId ?? ''),
+      reviewMethod: quest.reviewMethod,
+      token: quest.rewardTokenAddress as Address,
+      rewardPerCompletion: BigInt(quest.rewardPerSubmissionUnits),
+      maxParticipants: BigInt(quest.maxParticipants),
+      budgetAmount: quest.campaignId ? 0n : BigInt(quest.totalBudgetUnits),
+      platformFeeAmount: quest.campaignId ? 0n : BigInt(quest.platformFeeAmountUnits),
+      startAt: BigInt(Math.floor(new Date(quest.startDate).getTime() / 1000)),
+      endAt: BigInt(Math.floor(new Date(quest.endDate).getTime() / 1000)),
+    });
+
+    const fundedQuest: Quest = {
+      ...quest,
+      arcFundingTxHash: orchestratorTxHash,
+      fundedAt: new Date().toISOString(),
+      status: 'pending_approval',
+    };
+    await upsertPublishedQuest(fundedQuest);
+  } else if (intent.targetType === 'campaign') {
+    const campaign = intent.campaignSnapshot;
+    if (!campaign) {
+      throw new Error('Funding intent is missing its campaign snapshot, so the escrow balance cannot be deterministically assigned.');
+    }
+    if (campaign.id !== intent.targetId) {
+      throw new Error('Funding intent target campaign does not match its stored snapshot.');
+    }
+    if (String(campaign.ownerIdentityId) !== String(intent.requesterIdentityId)) {
+      throw new Error('Funding intent requester does not own the stored campaign snapshot.');
+    }
+
+    const platformFeeAmount = (BigInt(campaign.totalBudgetUnits) * 2n) / 100n;
+    orchestratorTxHash = await executeCampaignFundingIntentOnArc({
+      fundingRouterAddress: arcDeployment.fundingRouterAddress as Address,
+      intentId: intent.id,
+      campaignId: toCampaignId(campaign.id),
+      ownerIdentityId: BigInt(campaign.ownerIdentityId),
+      spaceId: BigInt(campaign.spaceId),
+      token: campaign.rewardTokenAddress as Address,
+      budgetAmount: BigInt(campaign.totalBudgetUnits),
+      platformFeeAmount,
+      startAt: BigInt(Math.floor(new Date(campaign.startDate).getTime() / 1000)),
+      endAt: BigInt(Math.floor(new Date(campaign.endDate).getTime() / 1000)),
+    });
+  } else {
+    throw new Error(`Funding intent target type ${intent.targetType} is not supported for reconciliation.`);
+  }
+
+  const next: FundingIntentRecord = {
+    ...intent,
+    status: 'completed',
+    amountOut,
+    orchestratorTxHash,
+    updatedAt: new Date().toISOString(),
+    failureReason: undefined,
+  };
+
+  await upsertPaymentIntent(next);
+  return next;
 }
 
 async function handleCreatePayoutIntent(request: IncomingMessage, response: ServerResponse) {
@@ -872,12 +983,7 @@ async function handleFinalizePaymentIntent(request: IncomingMessage, response: S
     throw new Error(`Payment intent not found for ${intentId}`);
   }
 
-  const payload = await readBody<{
-    status: 'executing' | 'completed' | 'failed' | 'cancelled';
-    amountOut?: string;
-    orchestratorTxHash?: `0x${string}`;
-    failureReason?: string;
-  }>(request);
+  const payload = await readBody<CompletePaymentIntentPayload>(request);
 
   const next = {
     ...intent,
@@ -890,6 +996,126 @@ async function handleFinalizePaymentIntent(request: IncomingMessage, response: S
 
   await upsertPaymentIntent(next);
   respondJson(response, 200, next);
+}
+
+async function handleSettleFundingIntent(request: IncomingMessage, response: ServerResponse, intentId: string) {
+  const intent = await findPaymentIntentById(intentId);
+  if (!intent || intent.intentType !== 'funding') {
+    throw new Error(`Funding intent not found for ${intentId}`);
+  }
+
+  const arcDeployment = readArcDeployment();
+  if (!arcDeployment) {
+    throw new Error('Arc escrow deployment not found. Run pnpm arc:deploy:escrow first.');
+  }
+  if (!arcDeployment.fundingRouterAddress || arcDeployment.fundingRouterAddress.toLowerCase() === ZERO_ADDRESS) {
+    throw new Error('Arc funding router deployment not found. Run pnpm arc:deploy:escrow and set VITE_ARC_FUNDING_ROUTER_ADDRESS.');
+  }
+
+  const payload = await readBody<SettleFundingIntentPayload>(request);
+  if (payload.targetType !== intent.targetType) {
+    throw new Error('Funding intent target type does not match settle payload.');
+  }
+
+  const amountOut = BigInt(payload.amountOut);
+  if (amountOut < BigInt(intent.minAmountOut)) {
+    throw new Error('Settled funding amount is below the minimum quoted output.');
+  }
+
+  const { executeCampaignFundingIntentOnArc, executeQuestFundingIntentOnArc } = await loadArcRuntime();
+
+  let orchestratorTxHash: `0x${string}`;
+  if (payload.targetType === 'quest') {
+    const quest = payload.quest;
+    if (quest.id !== intent.targetId) {
+      throw new Error('Funding intent target quest does not match settle payload.');
+    }
+    if (String(quest.ownerIdentityId) !== String(intent.requesterIdentityId)) {
+      throw new Error('Funding intent requester does not own the quest payload.');
+    }
+
+    orchestratorTxHash = await executeQuestFundingIntentOnArc({
+      fundingRouterAddress: arcDeployment.fundingRouterAddress as Address,
+      intentId: intent.id,
+      questId: toQuestId(quest.id),
+      ownerIdentityId: BigInt(quest.ownerIdentityId),
+      spaceId: quest.spaceId ? BigInt(quest.spaceId) : 0n,
+      campaignId: toCampaignId(quest.campaignId ?? ''),
+      reviewMethod: quest.reviewMethod,
+      token: quest.rewardTokenAddress as Address,
+      rewardPerCompletion: BigInt(quest.rewardPerSubmissionUnits),
+      maxParticipants: BigInt(quest.maxParticipants),
+      budgetAmount: quest.campaignId ? 0n : BigInt(quest.totalBudgetUnits),
+      platformFeeAmount: quest.campaignId ? 0n : BigInt(quest.platformFeeAmountUnits),
+      startAt: BigInt(Math.floor(new Date(quest.startDate).getTime() / 1000)),
+      endAt: BigInt(Math.floor(new Date(quest.endDate).getTime() / 1000)),
+    });
+
+    const fundedQuest: Quest = {
+      ...quest,
+      arcFundingTxHash: orchestratorTxHash,
+      fundedAt: new Date().toISOString(),
+      status: 'pending_approval',
+    };
+    await upsertPublishedQuest(fundedQuest);
+  } else {
+    const campaign: Campaign = payload.campaign;
+    if (campaign.id !== intent.targetId) {
+      throw new Error('Funding intent target campaign does not match settle payload.');
+    }
+    if (String(campaign.ownerIdentityId) !== String(intent.requesterIdentityId)) {
+      throw new Error('Funding intent requester does not own the campaign payload.');
+    }
+
+    const platformFeeAmount = (BigInt(campaign.totalBudgetUnits) * 2n) / 100n;
+    orchestratorTxHash = await executeCampaignFundingIntentOnArc({
+      fundingRouterAddress: arcDeployment.fundingRouterAddress as Address,
+      intentId: intent.id,
+      campaignId: toCampaignId(campaign.id),
+      ownerIdentityId: BigInt(campaign.ownerIdentityId),
+      spaceId: BigInt(campaign.spaceId),
+      token: campaign.rewardTokenAddress as Address,
+      budgetAmount: BigInt(campaign.totalBudgetUnits),
+      platformFeeAmount,
+      startAt: BigInt(Math.floor(new Date(campaign.startDate).getTime() / 1000)),
+      endAt: BigInt(Math.floor(new Date(campaign.endDate).getTime() / 1000)),
+    });
+  }
+
+  const next = {
+    ...intent,
+    status: 'completed' as const,
+    amountOut: payload.amountOut,
+    orchestratorTxHash,
+    bridgeTxHashes: payload.bridgeTxHashes,
+    updatedAt: new Date().toISOString(),
+    failureReason: undefined,
+  };
+
+  await upsertPaymentIntent(next);
+  respondJson(response, 200, {
+    intentId: intent.id,
+    status: next.status,
+    amountOut: next.amountOut,
+    orchestratorTxHash,
+    bridgeTxHashes: payload.bridgeTxHashes,
+  });
+}
+
+async function handleReconcileFundingIntent(response: ServerResponse, intentId: string) {
+  const intent = await findPaymentIntentById(intentId);
+  if (!intent || intent.intentType !== 'funding') {
+    throw new Error(`Funding intent not found for ${intentId}`);
+  }
+
+  const next = await reconcileFundingIntentRecord(intent);
+  respondJson(response, 200, {
+    intentId: next.id,
+    status: next.status,
+    amountOut: next.amountOut,
+    orchestratorTxHash: next.orchestratorTxHash,
+    bridgeTxHashes: next.bridgeTxHashes,
+  });
 }
 
 async function handleSubmissionStatus(request: IncomingMessage, response: ServerResponse, searchParams: URLSearchParams) {
@@ -990,6 +1216,18 @@ export async function handleHttpRequest(request: IncomingMessage, response: Serv
 
     if (request.method === 'POST' && pathname === '/funding-intents') {
       await handleCreateFundingIntent(request, response);
+      return;
+    }
+
+    if (request.method === 'POST' && pathname.startsWith('/funding-intents/') && pathname.endsWith('/settle')) {
+      const intentId = pathname.slice('/funding-intents/'.length, -'/settle'.length);
+      await handleSettleFundingIntent(request, response, intentId);
+      return;
+    }
+
+    if (request.method === 'POST' && pathname.startsWith('/funding-intents/') && pathname.endsWith('/reconcile')) {
+      const intentId = pathname.slice('/funding-intents/'.length, -'/reconcile'.length);
+      await handleReconcileFundingIntent(response, intentId);
       return;
     }
 

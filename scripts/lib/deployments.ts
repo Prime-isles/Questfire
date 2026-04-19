@@ -11,6 +11,7 @@ export interface ArcDeploymentRecord {
   registryAddress: `0x${string}`;
   escrowAddress: `0x${string}`;
   claimRouterAddress: `0x${string}`;
+  fundingRouterAddress?: `0x${string}` | '';
   usdcAddress: `0x${string}`;
   eurcAddress?: `0x${string}` | '';
   supportedTokens?: Array<{
@@ -52,6 +53,7 @@ export function readArcDeployment(): ArcDeploymentRecord | null {
     return {
       ...record,
       claimRouterAddress: (record.claimRouterAddress || scriptEnv.arc.claimRouterAddress || ZERO_ADDRESS) as `0x${string}`,
+      fundingRouterAddress: (record.fundingRouterAddress || scriptEnv.arc.fundingRouterAddress || ZERO_ADDRESS) as `0x${string}`,
     } as ArcDeploymentRecord;
   }
 
@@ -79,6 +81,7 @@ export function readArcDeployment(): ArcDeploymentRecord | null {
     registryAddress: scriptEnv.arc.registryAddress || ZERO_ADDRESS,
     escrowAddress: scriptEnv.arc.escrowAddress,
     claimRouterAddress: scriptEnv.arc.claimRouterAddress || ZERO_ADDRESS,
+    fundingRouterAddress: scriptEnv.arc.fundingRouterAddress || ZERO_ADDRESS,
     usdcAddress: scriptEnv.arc.usdcAddress,
     eurcAddress: scriptEnv.arc.eurcAddress,
     supportedTokens,

@@ -2,8 +2,11 @@ import { type ReactNode, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useWallet } from '@/contexts/WalletContext';
 import { useRole } from '@/contexts/RoleContext';
+import { useQuestArena } from '@/contexts/QuestArenaContext';
+import { useQuestFireIdentity } from '@/hooks/use-questfire-registry';
 import WalletDropdown from '@/components/WalletDropdown';
 import ProfileModal from '@/components/ProfileModal';
+import IdentityCreateModal from '@/components/IdentityCreateModal';
 import forestBg from '@/assets/forest-bg.jpg';
 import foxMascot from '@/assets/fox-mascot.png';
 import ThemeSwitcher from '@/components/ThemeSwitcher';
@@ -12,10 +15,13 @@ import { Wallet, Home, ArrowLeft, LayoutDashboard, Menu, X, Copy, LogOut, User, 
 export default function CampLayout({ children, title }: { children: ReactNode; title?: string }) {
   const { address, isConnected, isConnecting, connect, disconnect } = useWallet();
   const { role, setRole } = useRole();
+  const { identity, createIdentity, updateIdentity } = useQuestFireIdentity();
+  const { getQuest, getCampaign } = useQuestArena();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [identityCreateOpen, setIdentityCreateOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const isHome = location.pathname === '/';
@@ -32,6 +38,50 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
       navigate('/participant/dashboard');
     } else if (location.pathname.startsWith('/participant/')) {
       navigate('/participant');
+    } else if (location.pathname === '/client/create') {
+      const spaceId = new URLSearchParams(location.search).get('spaceId');
+      navigate(spaceId ? `/client/space/${spaceId}` : '/client');
+    } else if (location.pathname === '/client/fund') {
+      const questId = new URLSearchParams(location.search).get('questId');
+      const campaignId = new URLSearchParams(location.search).get('campaignId');
+      if (campaignId && !questId) {
+        const campaign = getCampaign(campaignId);
+        if (campaign?.spaceId) {
+          navigate(`/client/space/${campaign.spaceId}`);
+          return;
+        }
+      }
+      if (questId) {
+        const quest = getQuest(questId);
+        if (quest?.spaceId) {
+          navigate(`/client/space/${quest.spaceId}`);
+          return;
+        }
+      }
+      navigate('/client');
+    } else if (location.pathname === '/client/campaign/create') {
+      const spaceId = new URLSearchParams(location.search).get('spaceId');
+      navigate(spaceId ? `/client/space/${spaceId}` : '/client');
+    } else if (location.pathname.startsWith('/client/quest/')) {
+      const questId = location.pathname.slice('/client/quest/'.length).split('/')[0];
+      if (questId) {
+        const quest = getQuest(questId);
+        if (quest?.spaceId) {
+          navigate(`/client/space/${quest.spaceId}`);
+          return;
+        }
+      }
+      navigate('/client');
+    } else if (location.pathname.startsWith('/client/quest-preview/')) {
+      const questId = location.pathname.slice('/client/quest-preview/'.length).split('/')[0];
+      if (questId) {
+        const quest = getQuest(questId);
+        if (quest?.spaceId) {
+          navigate(`/client/space/${quest.spaceId}`);
+          return;
+        }
+      }
+      navigate('/client');
     } else if (location.pathname.startsWith('/client/')) {
       navigate('/client');
     } else {
@@ -45,6 +95,15 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     }
+  };
+
+  const openProfileFlow = () => {
+    if (identity) {
+      setProfileOpen(true);
+      return;
+    }
+
+    setIdentityCreateOpen(true);
   };
 
   return (
@@ -96,7 +155,7 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
               )}
               <ThemeSwitcher />
               {isConnected ? (
-                <WalletDropdown onProfileClick={() => setProfileOpen(true)} />
+                <WalletDropdown onProfileClick={openProfileFlow} />
               ) : (
                 <button onClick={connect} disabled={isConnecting} className="btn-camp text-sm py-2 px-4">
                   <Wallet className="w-4 h-4 mr-2" />
@@ -136,7 +195,7 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
                     </span>
                   </div>
                   <button
-                    onClick={() => { setProfileOpen(true); setMobileMenuOpen(false); }}
+                    onClick={() => { openProfileFlow(); setMobileMenuOpen(false); }}
                     className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg hover:bg-muted transition-colors text-sm font-body text-foreground"
                   >
                     <User className="w-4 h-4 text-muted-foreground" />
@@ -198,8 +257,17 @@ export default function CampLayout({ children, title }: { children: ReactNode; t
       <ProfileModal
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
-        identity={null}
-        onSave={() => {}}
+        identity={identity}
+        onSave={updateIdentity}
+      />
+      <IdentityCreateModal
+        open={identityCreateOpen}
+        onClose={() => setIdentityCreateOpen(false)}
+        onSubmit={async (data) => {
+          await createIdentity(data);
+          setIdentityCreateOpen(false);
+        }}
+        requireIdentity
       />
     </div>
   );
